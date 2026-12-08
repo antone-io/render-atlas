@@ -1,0 +1,69 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+
+  /* Jetons de RenderFlow (src/styles/globals.css) utilisés par les composants repris dans
+     components/ui/ (ContextMenu, Button) : mêmes valeurs, même rendu. */
+  --color-elevated: #272729;
+  --color-hover: #2e2e31;
+  --color-default: #ffffff;
+  --color-muted: #c4c4c8;
+  --color-tertiary: #a1a1aa;
+  --color-danger: #9f1239;
+  --color-danger-light: #f87171;
+  --color-warning: #fbbf24;
+  --color-warning-10: rgb(251 191 36 / 0.1);
+  --color-primary: #60a5fa;
+  /* Modal, Tooltip, Tag (même source) : fond de carte, cadre et puits des modales « form ». */
+  --color-card: #18181b;
+  --color-settings-frame: #141416;
+  --color-settings-well: #1d1d20;
+  --border-color-secondary: #3a3a3d;
+  --animate-fade-in: fadeIn 0.2s ease;
+  /* Anneau de focus clavier unique (boutons, liens Button) */
+  --shadow-focus-ring: 0 0 0 1px var(--bg-primary), 0 0 0 3px rgba(96, 165, 250, 0.8);
+}
+
+/* `border-default` = `--border-primary` lu sur l'élément (RenderFlow, même rendu). */
+@theme inline {
+  --border-color-default: var(--border-primary);
+}
+
+:root {
+  color-scheme: dark;
+  /* Bordures de RenderFlow (src/styles/globals.css) : lues par `border-default`. */
+  --border-primary: rgba(255, 255, 255, 0.08);
+  --border-secondary: rgba(255, 255, 255, 0.16);
+  /* Fond de page de RenderFlow : lu par l'anneau de focus. */
+  --bg-primary: #18181b;
+}
+
+body {
+  @apply bg-neutral-950 text-neutral-200 antialiased;
+}
+
+::selection {
+  @apply bg-sky-500/30;
+}
+
+/* Bouton neutre de RenderFlow (src/styles/globals.css, --shadow-btn-neutral) : lien actif de la barre. */
+@utility shadow-btn-neutral {
+  box-shadow:
+    0px -1px 0px 0px rgba(255, 255, 255, 0.06),
+    0px 0px 0px 1px rgba(255, 255, 255, 0.06),
+    0px 0px 0px 1px rgba(39, 39, 42, 1),
+    0px 0px 1px 1.5px rgba(0, 0, 0, 0.24),
+    0px 2px 2px 0px rgba(0, 0, 0, 0.24);
+}
+
+/* Fondu du voile de `Modal` (RenderFlow, src/styles/globals.css). */
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}

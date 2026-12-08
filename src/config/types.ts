@@ -1,0 +1,101 @@
+import type { BrowserContext } from "playwright";
+
+import type { Scenario } from "../capture/scenarios/types.js";
+
+export type Viewport = { width: number; height: number };
+
+/** Route à capturer, fournie par l'adaptateur `routes`. */
+export type AtlasRoute = {
+  /** Route canonique, segments dynamiques entre crochets : `/projects/[slug]`. */
+  path: string;
+  /** Chemin par langue quand il diffère de `path` : `{ fr: "/projets/[slug]" }`. */
+  localized?: Record<string, string>;
+};
+
+/** Session créée avant les captures (jeton, cookie…). Jamais affichée ni écrite sur disque. */
+export type Session = Record<string, unknown>;
+
+/** Données locales lues une fois (slugs, ids) pour remplir les segments dynamiques. */
+export type SampleData = Record<string, unknown>;
+
+export type SegmentContext = {
+  /** Route canonique en cours. */
+  route: string;
+  data: SampleData;
+  session: Session | null;
+};
+
+/** Valeurs d'un segment dynamique, ou raison de ne pas capturer la route. */
+export type SegmentResult = string[] | { skip: string };
+
+export type AuthCookie = Parameters<BrowserContext["addCookies"]>[0][number];
+
+/** État du navigateur posé avant chaque page avec session. */
+export type AuthState = {
+  cookies?: Array<Omit<AuthCookie, "domain" | "path" | "url"> & { domain?: string; path?: string }>;
+  localStorage?: Array<{ name: string; value: string }>;
+};
+
+export type SessionAdapter = {
+  create(): Promise<Session>;
+  /** Rend true si la session est bien révoquée. */
+  revoke?(session: Session): Promise<boolean>;
+};
+
+export type RoutesContext = {
+  /** Dossier où se trouve le fichier de config. */
+  root: string;
+};
+
+export interface AtlasConfig {
+  /** Adresse de l'app locale : `http://my-app.localhost`. */
+  baseUrl: string;
+  /** Hôtes permis. Défaut : localhost, 127.0.0.1, ::1 et tout `*.localhost`. */
+  allowedHosts?: string[];
+  /** Dossier des rapports, relatif au fichier de config. Défaut : `reports/screenshots`. */
+  outDir?: string;
+  /** Langues. La première est la langue par défaut. Défaut : une seule langue, `default`. */
+  locales?: string[];
+  /** Préfixe de langue dans l'URL (comme next-intl). Défaut : `as-needed`. */
+  localePrefix?: "as-needed" | "always" | "never";
+  /** Tailles d'écran. Défaut : desktop 1440×900, mobile 390×844. */
+  viewports?: Record<string, Viewport>;
+  /** Liste des routes, ou adaptateur (`nextIntlRoutes`, `nextAppRoutes`). */
+  routes: AtlasRoute[] | ((context: RoutesContext) => AtlasRoute[] | Promise<AtlasRoute[]>);
+  /** Pages ouvertes sans session (connexion, inscription…). */
+  guestRoutes?: string[];
+  /** Pages non capturées, avec la raison : `{ "/reset-password": "token required" }`. */
+  skipRoutes?: Record<string, string>;
+  /** Session créée au début, révoquée à la fin. */
+  session?: SessionAdapter;
+  /** Données locales lues une fois, après la session. */
+  data?: (session: Session | null) => SampleData | Promise<SampleData>;
+  /** Valeurs des segments dynamiques (`[slug]`, `[id]`…). */
+  segments?: (
+    segment: string,
+    context: SegmentContext,
+  ) => SegmentResult | undefined | Promise<SegmentResult | undefined>;
+  /** Cookies et localStorage des pages avec session. */
+  auth?: (session: Session | null, data: SampleData, context: { baseUrl: string }) => AuthState;
+  /** Sélecteurs masqués sur chaque capture (outils de dev, overlays). */
+  ignore?: string[];
+  /** Sélecteurs d'un chargement visible (skeletons, spinners) : la capture les attend. */
+  loading?: string[];
+  /** Routes (préfixes) où les chargements sont montrés en démo : ils ne bloquent pas. */
+  demoLoaders?: string[];
+  /** Morceaux d'URL des requêtes attendues. Défaut : toutes les requêtes fetch et XHR. */
+  requests?: string[];
+  /** Attribut qui porte le nom du composant (posé par render-picker). Défaut : `data-component`. */
+  componentAttribute?: string;
+  /** Scénarios par route canonique (`--scenarios`). */
+  scenarios?: Record<string, Scenario[]>;
+  /** Textes de l'app par langue, pour les libellés `{ t: "clé" }` des scénarios. */
+  messages?: (locale: string) => Record<string, unknown> | Promise<Record<string, unknown>>;
+  /** Écritures permises pendant les scénarios (morceau d'URL ou nom d'opération GraphQL). */
+  allowWrites?: string[];
+  /**
+   * `--states` : parcourt aussi le contenu des iframes visibles. Défaut : false (le contenu d'une
+   * iframe est souvent un site tiers ; ce qui est posé par-dessus reste capturé).
+   */
+  statesFrames?: boolean;
+}

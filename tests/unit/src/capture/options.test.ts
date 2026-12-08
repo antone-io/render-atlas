@@ -1,0 +1,85 @@
+import { describe, expect, it } from "vitest";
+
+import { captureOptions, readFlags } from "../../../../src/capture/options.js";
+import { makeConfig } from "../../helpers.js";
+
+describe("readFlags", () => {
+  it("reads --flag value and --flag=value", () => {
+    const { flags, rest } = readFlags(["capture", "--only", "/about", "--locale=fr,en"]);
+    expect(flags).toEqual({ only: "/about", locale: "fr,en" });
+    expect(rest).toEqual(["capture"]);
+  });
+
+  it("keeps an equal sign inside the value", () => {
+    expect(readFlags(["--only=/search?q=a"]).flags.only).toBe("/search?q=a");
+  });
+
+  it("reads --help without a value", () => {
+    expect(readFlags(["--help"]).flags).toEqual({ help: "true" });
+  });
+
+  it("rejects an unknown option", () => {
+    expect(() => readFlags(["--nope", "x"])).toThrow("Unknown option: --nope");
+  });
+
+  it("rejects an option without its value", () => {
+    expect(() => readFlags(["--only"])).toThrow("--only needs a value");
+  });
+
+  it("reads --states, --scenarios and --no-serve as booleans", () => {
+    expect(readFlags(["--states", "--scenarios", "--no-serve"]).flags).toMatchObject({ states: "true", scenarios: "true", "no-serve": "true" });
+  });
+});
+
+describe("captureOptions", () => {
+  const config = makeConfig({
+    locales: ["fr", "en"],
+    viewports: { desktop: { width: 1440, height: 900 }, mobile: { width: 390, height: 844 } },
+  });
+
+  it("uses the first locale, desktop, scale 2 and 1 to 4 workers by default", () => {
+    const options = captureOptions({}, config);
+    expect(options).toMatchObject({ only: "", locales: ["fr"], viewports: ["desktop"], scale: 2 });
+    expect(options.workers).toBeGreaterThanOrEqual(1);
+    expect(options.workers).toBeLessThanOrEqual(4);
+  });
+
+  it("uses the first viewport when there is no desktop", () => {
+    const tablet = makeConfig({ viewports: { tablet: { width: 768, height: 1024 } } });
+    expect(captureOptions({}, tablet).viewports).toEqual(["tablet"]);
+  });
+
+  it("expands all", () => {
+    const options = captureOptions({ locale: "all", viewport: "all" }, config);
+    expect(options.locales).toEqual(["fr", "en"]);
+    expect(options.viewports).toEqual(["desktop", "mobile"]);
+  });
+
+  it("reads a comma list", () => {
+    expect(captureOptions({ locale: "en,fr" }, config).locales).toEqual(["en", "fr"]);
+  });
+
+  it("rejects an unknown locale or viewport", () => {
+    expect(() => captureOptions({ locale: "de" }, config)).toThrow("--locale: fr, en or all");
+    expect(() => captureOptions({ viewport: "tv" }, config)).toThrow("--viewport: desktop, mobile or all");
+  });
+
+  it("rejects a list with only commas", () => {
+    expect(() => captureOptions({ locale: "," }, config)).toThrow("--locale");
+  });
+
+  it("reads --workers and --scale", () => {
+    expect(captureOptions({ workers: "3", scale: "1" }, config)).toMatchObject({ workers: 3, scale: 1 });
+  });
+
+  it("rejects an invalid --scale", () => {
+    expect(() => captureOptions({ scale: "4" }, config)).toThrow("--scale: 1, 2 or 3");
+    expect(() => captureOptions({ scale: "1.5" }, config)).toThrow("--scale");
+  });
+
+  it("rejects an invalid --workers", () => {
+    expect(() => captureOptions({ workers: "0" }, config)).toThrow("--workers: integer >= 1");
+    expect(() => captureOptions({ workers: "2.5" }, config)).toThrow("--workers");
+    expect(() => captureOptions({ workers: "abc" }, config)).toThrow("--workers");
+  });
+});

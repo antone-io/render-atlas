@@ -1,0 +1,59 @@
+/**
+ * Contrat public de `summary.json` : lu par la visionneuse et par les outils de l'hôte.
+ * Ajouter un champ est permis ; en retirer ou en renommer un change `version`.
+ */
+/** Bilan des états d'une page (`--states`), détail dans `states.json`. */
+export type StatesNote =
+  | { captured: number; duplicates: number; truncated: boolean; ms: number }
+  | { error: string };
+
+/** Bilan des scénarios d'une page (`--scenarios`), détail dans `scenarios.json`. */
+export type ScenariosNote =
+  | { scenarios: number; ok: number; captures: number; blocked: number; ms: number }
+  | { error: string };
+
+export type PageResult = {
+  route: string;
+  routeKey: string;
+  locale: string;
+  viewport: string;
+  url: string;
+  /** Chemin du PNG, relatif au dossier du rapport. Null si la capture a échoué. */
+  file: string | null;
+  /** Taille CSS de la capture (pixels du PNG / densité). */
+  width?: number | null;
+  height?: number | null;
+  status?: number;
+  finalUrl?: string;
+  warnings?: string[];
+  /** Un chargement était encore visible à la capture. */
+  loading?: boolean;
+  ok: boolean;
+  error?: string;
+  ms: number;
+  states?: StatesNote | null;
+  scenarios?: ScenariosNote | null;
+};
+
+export type SkippedRoute = { route: string; reason: string };
+
+export type Summary = {
+  version: 1;
+  startedAt: string;
+  baseUrl: string;
+  options: {
+    locales: string[];
+    viewports: string[];
+    only: string;
+    workers: number;
+    states: boolean;
+    scenarios: boolean;
+    scale: number;
+  };
+  durationMs: number;
+  counts: { ok: number; failed: number; loading: number; skipped: number };
+  results: PageResult[];
+  skipped: SkippedRoute[];
+  /** Routes (`routeKey`) dans l'ordre de capture : ordre des sections du canevas. */
+  order?: string[];
+};

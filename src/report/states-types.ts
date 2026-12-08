@@ -1,0 +1,82 @@
+/**
+ * Contrat public de `states.json` (`--states`) : lu par la vue States de la galerie et par le canevas.
+ * Même forme que celui de RenderFlow ; `width` / `height` des captures sont des ajouts.
+ * Ajouter un champ est permis ; en retirer ou en renommer un casse les lecteurs.
+ */
+
+/** États capturés, dans l'ordre d'affichage. `open-*` : premier item du menu ouvert. */
+export const STATE_KEYS = [
+  "rest",
+  "hover",
+  "focus",
+  "active",
+  "open",
+  "open-hover",
+  "open-focus",
+  "open-active",
+  "tooltip",
+] as const;
+
+export type StateKey = (typeof STATE_KEYS)[number];
+
+/** Un état : une capture, ou `same` (aucun changement visuel), ou une note (clic impossible…). */
+export type StateShot = {
+  /** Chemin du PNG, relatif au dossier du rapport. */
+  file?: string;
+  /** Taille CSS de la capture (pixels du PNG / densité). */
+  width?: number;
+  height?: number;
+  /** Rendu identique au repos : pas de capture. */
+  same?: boolean;
+  note?: string;
+};
+
+export type StatesPageRef = { route: string; routeKey: string; url: string };
+
+/** Un type d'élément (composant + style + rôle), capturé une fois par langue et par écran. */
+export type StatesItem = {
+  /** Clé du type : `composant|style|rôle|type|drapeaux|rendu`. */
+  key: string;
+  /** Base des noms de fichier : slug du libellé + empreinte de la clé. */
+  file: string;
+  label: string;
+  component: string;
+  /** Texte visible ou libellé accessible de l'exemplaire capturé. */
+  text: string;
+  locale: string;
+  viewport: string;
+  /** Page où l'exemplaire a été capturé. */
+  page: StatesPageRef;
+  /** Nombre d'éléments de ce type sur cette page. */
+  occurrences: number;
+  /** Autres pages (`routeKey`) où le type apparaît aussi. */
+  alsoOn: string[];
+  states: Partial<Record<StateKey, StateShot>>;
+  error?: string;
+  /** Iframe de l'élément (nom, sinon URL) ; absent pour la page elle-même. */
+  frame?: string;
+  /** Caché au repos : montré au survol (`hover`) ou au focus (`focus`) de l'élément ou d'un parent. */
+  reveal?: "hover" | "focus";
+  /**
+   * Montré en JS par un autre élément (bulle, popover, panneau) : libellé et texte du déclencheur,
+   * action qui le montre. Posé sur le contenu apparu et sur les éléments capturés dedans.
+   */
+  shownBy?: { trigger: string; text: string; action: "hover" | "click" };
+};
+
+/** Bilan d'une page. */
+export type StatesPage = StatesPageRef & {
+  locale: string;
+  viewport: string;
+  /** Types repérés sur la page. */
+  found: number;
+  /** Types nouveaux, capturés ici. */
+  captured: number;
+  /** Types déjà capturés sur une autre page. */
+  duplicates: number;
+  /** Limite `--states-max` ou `--states-time` atteinte. */
+  truncated: boolean;
+  ms: number;
+};
+
+export type StatesJson = { items: StatesItem[]; pages: StatesPage[] };

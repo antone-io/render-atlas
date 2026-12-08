@@ -1,0 +1,87 @@
+{
+  "name": "@antone-io/render-atlas",
+  "version": "0.1.0",
+  "description": "Full-page screenshots of every route of a local web app (Next.js first), with a Next.js gallery to browse them.",
+  "keywords": [
+    "screenshots",
+    "playwright",
+    "nextjs",
+    "next-intl",
+    "visual-review",
+    "gallery",
+    "devtools",
+    "ui-atlas"
+  ],
+  "homepage": "https://github.com/antone-io/render-atlas#readme",
+  "bugs": {
+    "url": "https://github.com/antone-io/render-atlas/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/antone-io/render-atlas.git"
+  },
+  "license": "MIT",
+  "author": "Antone Barbaud <antone.barbaud@icloud.com>",
+  "type": "module",
+  "bin": {
+    "render-atlas": "./dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsup && npm run viewer:build",
+    "dev": "tsup --watch",
+    "viewer:build": "next build viewer && node scripts/copy-viewer.mjs",
+    "viewer:dev": "next dev viewer --port 4601",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p viewer",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "test": "vitest run",
+    "test:unit": "vitest run",
+    "test:watch": "vitest",
+    "prepublishOnly": "npm run typecheck && npm run test && npm run build"
+  },
+  "peerDependencies": {
+    "playwright": ">=1.45"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@headlessui/react": "2.2.9",
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "clsx": "^2.1.1",
+    "eslint": "^10.16.0",
+    "lucide-react": "^1.88.0",
+    "next": "^16.5.0",
+    "playwright": "^1.65.2",
+    "postcss": "^8.5.34",
+    "prettier": "^3.10.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwind-merge": "^3.5.0",
+    "tailwindcss": "^4.3.5",
+    "tsup": "^9.0.0",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^5.1.2"
+  }
+}

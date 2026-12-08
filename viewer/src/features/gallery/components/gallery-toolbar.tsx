@@ -1,0 +1,59 @@
+import type { FC, ReactNode } from "react";
+import { STATUS } from "@core/report/status";
+import { SegmentedFilter, type SegmentedOption } from "@/components/ui/segmented-filter";
+import { StatusDot } from "@/components/ui/status-dot";
+import { ALL, STATUS_ORDER, countBy, filterItems, uniqueValues, type Filters, type Item } from "../libs/items";
+import { SearchInput } from "./search-input";
+
+type Props = { items: Item[]; filters: Filters; onChange: (filters: Filters) => void };
+
+function options(values: string[], counts: Map<string, number>, total: number, label: (v: string) => ReactNode = (v) => v): SegmentedOption[] {
+  return [{ value: ALL, label: "All", count: total }, ...values.map((v) => ({ value: v, label: label(v), count: counts.get(v) ?? 0 }))];
+}
+
+export const GalleryToolbar: FC<Props> = ({ items, filters, onChange }) => {
+  const byStatus = filterItems(items, filters, "status");
+  const byViewport = filterItems(items, filters, "viewport");
+  const byLocale = filterItems(items, filters, "locale");
+  const statuses = STATUS_ORDER.filter((s) => items.some((item) => item.state === s));
+  const viewports = uniqueValues(items, "viewport");
+  const locales = uniqueValues(items, "locale");
+
+  return (
+    <div className="sticky top-0 z-10 -mx-6 flex flex-wrap items-center gap-2 border-b border-white/[0.06] bg-neutral-950/85 px-6 py-3 backdrop-blur">
+      <SegmentedFilter
+        label="Status"
+        value={filters.status}
+        onChange={(status) => onChange({ ...filters, status })}
+        options={options(statuses, countBy(byStatus, (i) => i.state), byStatus.length, (s) => {
+          const meta = STATUS[s as keyof typeof STATUS];
+          return (
+            <>
+              <StatusDot tone={meta.tone} />
+              {meta.label}
+            </>
+          );
+        })}
+      />
+      {viewports.length > 1 && (
+        <SegmentedFilter
+          label="Viewport"
+          value={filters.viewport}
+          onChange={(viewport) => onChange({ ...filters, viewport })}
+          options={options(viewports, countBy(byViewport, (i) => i.viewport), byViewport.length)}
+        />
+      )}
+      {locales.length > 1 && (
+        <SegmentedFilter
+          label="Locale"
+          value={filters.locale}
+          onChange={(locale) => onChange({ ...filters, locale })}
+          options={options(locales, countBy(byLocale, (i) => i.locale), byLocale.length)}
+        />
+      )}
+      <div className="ml-auto w-full sm:w-auto">
+        <SearchInput value={filters.query} onChange={(query) => onChange({ ...filters, query })} />
+      </div>
+    </div>
+  );
+};

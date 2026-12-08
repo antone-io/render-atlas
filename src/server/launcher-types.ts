@@ -1,0 +1,57 @@
+/**
+ * Contrat de l'API du lanceur (`render-atlas ui`) : lu par la page `/` de la galerie.
+ * Ajouter un champ est permis ; en retirer ou en renommer un change `version`.
+ *
+ * GET  /api/launcher      → LauncherInfo
+ * POST /api/run           RunRequest → RunStatus (409 si une capture tourne déjà)
+ * GET  /api/run?since=N   → RunStatus, lignes de log à partir de la ligne N
+ * POST /api/stop          → RunStatus
+ */
+
+/** Options d'une capture, choisies dans la page. Vérifiées par le serveur comme les flags de la CLI. */
+export type RunRequest = {
+  only?: string;
+  locales?: string[];
+  viewports?: string[];
+  workers?: number;
+  scale?: 1 | 2 | 3;
+  states?: boolean;
+  statesMax?: number;
+  statesTime?: number;
+  scenarios?: boolean;
+};
+
+export type RunState = "running" | "done" | "failed" | "stopped";
+
+export type RunStatus = {
+  id: number;
+  state: RunState;
+  startedAt: string;
+  endedAt?: string;
+  /** Commande équivalente, à copier : `render-atlas capture --states --locale all`. */
+  command: string;
+  exitCode?: number | null;
+  /** Lignes de log à partir de `logStart`. */
+  log: string[];
+  /** Numéro de la première ligne de `log` (paramètre `since`). */
+  logStart: number;
+  /** Nombre total de lignes de log du run. */
+  logTotal: number;
+  /** Dossier du rapport, relatif au projet, dès qu'il est connu. */
+  reportDir?: string;
+};
+
+export type LauncherInfo = {
+  version: 1;
+  /** Fichier de config, relatif au projet. */
+  configFile: string;
+  locales: string[];
+  viewports: string[];
+  /** La config a des scénarios (`--scenarios` utile). */
+  scenarios: boolean;
+  defaults: { workers: number; scale: number; statesMax: number; statesTime: number };
+  /** Dernier run du serveur (en cours ou fini), null si aucun. */
+  run: RunStatus | null;
+  /** Dernier rapport servi sous `/atlas/`, relatif au projet. */
+  latestReport: string | null;
+};

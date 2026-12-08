@@ -1,0 +1,25 @@
+import type { Metadata } from "next";
+import type { ReactNode } from "react";
+
+import { AtlasNav } from "@/components/atlas-nav";
+import "@/styles/globals.css";
+
+export const metadata: Metadata = {
+  title: "Render Atlas",
+  description: "Full-page screenshots of every route",
+};
+
+export default function RootLayout({ children }: { children: ReactNode }) {
+  return (
+    <html lang="en">
+      <head>
+        {/* Données du rapport, écrites à côté des pages par la CLI (file:// interdit fetch). */}
+        <script src="atlas-data.js" />
+      </head>
+      <body>
+        <AtlasNav />
+        {children}
+      </body>
+    </html>
+  );
+}

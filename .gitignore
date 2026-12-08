@@ -1,0 +1,10 @@
+node_modules/
+dist/
+viewer/.next*/
+viewer/out/
+viewer/next-env.d.ts
+reports/
+*.tgz
+.vitest/
+*.tsbuildinfo
+.env*

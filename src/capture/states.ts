@@ -1,0 +1,303 @@
+/**
+ * États d'interaction des éléments d'une page (`--states`), portés de RenderFlow.
+ *
+ * 1. États forcés, sans clic : repos, survol, focus, appuyé, via le protocole Chrome
+ *    (`CSS.forcePseudoState`). Capture de l'élément seul, marge de 8 px.
+ * 2. États ouverts : vrai clic sur les seuls déclencheurs `aria-haspopup` ou
+ *    `aria-expanded="false"` (jamais submit, jamais une action destructive), puis Échap.
+ *    Chaque item du menu ouvert devient un élément (états forcés), les sous-menus sont ouverts.
+ *    Bulles d'aide : vrai survol, sans clic. Garde d'écriture des scénarios posée pendant ce temps.
+ *
+ * 3. Contenu montré en JS (bulle, popover, panneau sans rôle ARIA) : vrai survol de chaque élément,
+ *    puis vrai clic si rien n'apparaît (éléments sûrs seulement). Les éléments apparus sont repérés
+ *    par différence avec la page d'avant : déclencheur capturé avec eux, chaque contenu apparu
+ *    capturé à part (une fois par type) avec ses éléments interactifs.
+ *
+ * Iframes : leur contenu (souvent un site tiers) est ignoré par défaut ; ce qui est posé par-dessus
+ * (épingles, bulles) appartient à la page et est capturé. `frames` (config `statesFrames`) parcourt
+ * aussi les iframes visibles : captures en coordonnées de la page, frame noté dans l'élément. Un
+ * élément montré au survol de son parent est révélé (survol forcé des ancêtres) avant sa capture.
+ *
+ * Un exemplaire par type d'élément et par écran : un type déjà capturé sur une autre page est
+ * seulement noté (« vu aussi sur »).
+ *
+ * 4. Déclencheurs d'un type déjà vu mais au texte différent (« Nouveau lien » après « Ajouter un
+ *    breakpoint ») : pas d'états forcés, seulement un clic, une fois par texte, langue et écran sur
+ *    le run ; ce qu'ils ouvrent est capturé s'il est nouveau (`shownBy` note le déclencheur).
+ */
+import { mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+
+import type { Frame, Page } from "playwright";
+
+import type { StatesItem, StatesJson } from "../report/states-types.js";
+import type { StatesNote } from "../report/types.js";
+import type { Job } from "./jobs.js";
+import { collectElements, type Collected } from "./states/collect.js";
+import { installWriteGuard } from "./scenarios/guard.js";
+import { ATTR, frameBox, frameScopes } from "./states/dom.js";
+import {
+  forcedStates,
+  openState,
+  tooltipState,
+  type StatesContext,
+  type Target,
+} from "./states/interact.js";
+import { probeState } from "./states/probe.js";
+import { pageRef, recordPage, registerElement, storeFor, takeStates } from "./states/store.js";
+
+export type StatesSettings = {
+  /** Nombre max d'éléments nouveaux par page. */
+  max: number;
+  timeoutMs: number;
+  /** Recharge la page dans l'état de la capture (après un menu ouvert, par exemple). */
+  reload: () => Promise<void>;
+  /** Sélecteurs ignorés (config `ignore`). */
+  ignore: string[];
+  /** Attribut qui porte le nom du composant (config `componentAttribute`). */
+  componentAttribute: string;
+  /** Écritures permises malgré la garde (config `allowWrites` : rafraîchissement de session…). */
+  allowWrites?: string[];
+  /** Parcourt aussi les iframes visibles (config `statesFrames`). Défaut : la page seule. */
+  frames?: boolean;
+};
+
+// Libellés qui annoncent une action destructive : jamais cliqués.
+const DANGER_RE =
+  /supprim|delete|retir|remove|d[ée]connect|logout|log out|sign out|archiv|bann|r[ée]voq|revoke|vider|empty trash/i;
+
+const blur = (page: Page) =>
+  page
+    .evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.())
+    .catch(() => undefined);
+
+/** Frame noté dans l'élément : son URL, sinon (about:blank, srcdoc) son nom ou id. */
+export const frameLabel = (frame: Pick<Frame, "url" | "name">) => {
+  const url = frame.url();
+  return (!url || url.startsWith("about:") ? frame.name() : url) || "iframe";
+};
+
+/** États d'interaction des éléments d'une page déjà prête (après sa capture pleine page). */
+export async function captureStates(
+  page: Page,
+  job: Job,
+  outDir: string,
+  settings: StatesSettings,
+): Promise<StatesNote> {
+  const started = Date.now();
+  const deadline = started + settings.timeoutMs;
+  const viewport = page.viewportSize();
+  if (!viewport) throw new Error("states: page has no viewport");
+  const store = storeFor(outDir);
+  const cdp = await page.context().newCDPSession(page);
+  const scopes = frameScopes(page, page.context(), cdp);
+  const args = {
+    attr: ATTR,
+    dangerSource: DANGER_RE.source,
+    ignore: settings.ignore,
+    componentAttribute: settings.componentAttribute,
+  };
+  const collectIn = (frame: Frame, attr: string) =>
+    frame.evaluate(collectElements, { ...args, attr });
+  /**
+   * Éléments de la page puis de ses iframes visibles (même origine ou non), avec leur frame. Un type
+   * vu dans plusieurs documents garde son premier exemplaire et cumule ses occurrences.
+   */
+  const collectPage = async () => {
+    const byKey = new Map<string, { el: Collected; frame: Frame }>();
+    const variants: Array<{ el: Collected; frame: Frame }> = [];
+    for (const frame of settings.frames ? page.frames() : [page.mainFrame()]) {
+      if (frame.isDetached()) continue;
+      // Iframe cachée, hors de la fenêtre ou minuscule (pixel de suivi) : ignorée.
+      const box = frame === page.mainFrame() ? true : await frameBox(frame, viewport);
+      if (!box || (box !== true && (box.visible.width < 20 || box.visible.height < 20))) continue;
+      for (const el of await collectIn(frame, ATTR).catch((): Collected[] => [])) {
+        if (el.variant) {
+          variants.push({ el, frame });
+          continue;
+        }
+        const first = byKey.get(el.key);
+        if (first) first.el.occurrences += el.occurrences;
+        else byKey.set(el.key, { el, frame });
+      }
+    }
+    return { main: [...byKey.values()], variants };
+  };
+  let latest: Awaited<ReturnType<typeof collectPage>> = { main: [], variants: [] };
+  const mine: Target[] = [];
+  const openKey = (el: Collected) =>
+    `${job.locale}|${job.viewport}|${el.key}|${el.text.toLowerCase()}`;
+  const stats = { found: 0, duplicates: 0, truncated: false };
+  const register = (el: Collected, frame: Frame) => {
+    stats.found++;
+    const verdict = registerElement(
+      store,
+      job,
+      el,
+      mine.length >= settings.max || Date.now() > deadline,
+    );
+    if (verdict.kind === "seen") stats.duplicates++;
+    if (verdict.kind === "skipped") stats.truncated = true;
+    if (verdict.kind !== "new") return null;
+    if (frame !== page.mainFrame()) verdict.entry.frame = frameLabel(frame);
+    mine.push({ entry: verdict.entry, el, frame });
+    return verdict.entry;
+  };
+  const ctx: StatesContext = {
+    page,
+    viewport,
+    density: await page.evaluate(() => window.devicePixelRatio).catch(() => 1),
+    outDir,
+    dir: path.posix.join("states", job.locale, job.viewport, job.routeKey),
+    scopes,
+    collect: collectIn,
+    register,
+    ignore: settings.ignore,
+    componentAttribute: settings.componentAttribute,
+    async remark() {
+      await blur(page);
+      // Page rechargée : nouveaux frames, nouvelles sessions.
+      if (mine.some((t) => t.frame.isDetached())) await scopes.reset();
+      latest = await collectPage();
+      const byKey = new Map(latest.main.map((found) => [found.el.key, found]));
+      for (const target of mine) {
+        const found = byKey.get(target.entry.key);
+        target.el = found?.el ?? { ...target.el, id: "absent" };
+        if (found) target.frame = found.frame;
+      }
+    },
+  };
+  const blocked: string[] = [];
+  // Clics des menus et sous-menus : aucune écriture ne part (même garde que les scénarios).
+  const unguard = await installWriteGuard(page, blocked, settings.allowWrites ?? []);
+  try {
+    await scopes.enableMain();
+    await page.mouse.move(viewport.width - 1, viewport.height - 1);
+    // Champ en autofocus : le repos ne doit pas montrer le focus.
+    await blur(page);
+    latest = await collectPage();
+    for (const { el, frame } of latest.main) {
+      const entry = register(el, frame);
+      if (!entry) continue;
+      const target = mine.at(-1)!;
+      // Nœud perdu en cours de route (DOM remplacé) : un second essai après remarquage.
+      await forcedStates(ctx, target).catch(async () => {
+        await ctx.remark();
+        await forcedStates(ctx, target).catch((error: Error) => {
+          target.entry.error = error.message.split("\n")[0];
+        });
+      });
+    }
+    // Survols et clics après les états forcés : ils peuvent modifier la page.
+    for (const target of mine.filter((t) => t.el.tooltip)) {
+      if (Date.now() > deadline) break;
+      await tooltipState(ctx, target).catch(() => undefined);
+    }
+    // Contenu montré en JS : éléments répétés (épingles, cartes) et cliquables d'abord, puis les autres.
+    const rank = (t: Target) => (t.el.clickable ? 0 : t.el.occurrences > 1 ? 1 : 2);
+    const probes = mine
+      .filter(
+        (t) => !t.el.openable && !t.el.isField && !t.entry.states.tooltip?.file && !t.entry.error,
+      )
+      .sort((a, b) => rank(a) - rank(b));
+    for (const target of probes) {
+      if (Date.now() > deadline) {
+        stats.truncated = true;
+        break;
+      }
+      if (target.el.id === "absent") continue;
+      if (target.el.probeClick) store.opened.add(openKey(target.el));
+      const clean = await probeState(ctx, target).catch(() => false);
+      if (!clean) {
+        await settings.reload();
+        await scopes.reset();
+        await ctx.remark();
+      }
+    }
+    // Copie : les items des menus ouverts s'ajoutent à `mine` pendant la boucle.
+    for (const target of mine.filter((t) => t.el.openable)) {
+      if (Date.now() > deadline) {
+        stats.truncated = true;
+        break;
+      }
+      if (target.el.id === "absent") continue;
+      store.opened.add(openKey(target.el));
+      const clean = await openState(ctx, target).catch((error: Error) => {
+        target.entry.states.open ??= {
+          note: `error: ${error.message.split("\n")[0]?.slice(0, 160)}`,
+        };
+        return false;
+      });
+      if (!clean) {
+        // Menu resté ouvert ou navigation : page rechargée, marqueurs reposés par type.
+        await settings.reload();
+        await scopes.reset();
+        await ctx.remark();
+      }
+    }
+    // Déclencheurs d'un type déjà vu, au texte jamais ouvert : variantes de la page et premiers
+    // exemplaires d'un type capturé ailleurs. Liste refaite après un rechargement (marqueurs neufs).
+    const pending = () =>
+      [
+        ...latest.main.filter(({ el }) => !mine.some((t) => t.entry.key === el.key)),
+        ...latest.variants,
+      ].filter(
+        ({ el }) =>
+          (el.openable || el.probeClick) &&
+          !el.isField &&
+          el.text &&
+          !store.opened.has(openKey(el)),
+      );
+    for (let queue = pending(); queue.length;) {
+      if (Date.now() > deadline || mine.length >= settings.max) {
+        stats.truncated = true;
+        break;
+      }
+      const { el, frame } = queue.shift()!;
+      store.opened.add(openKey(el));
+      // Entrée de travail, jamais enregistrée : seul le contenu ouvert entre dans states.json.
+      const scratch: StatesItem = {
+        key: el.key,
+        file: "variant",
+        label: el.label,
+        component: el.component,
+        text: el.text,
+        locale: job.locale,
+        viewport: job.viewport,
+        page: pageRef(job),
+        occurrences: 1,
+        alsoOn: [],
+        states: {},
+      };
+      const clean = await probeState(ctx, { entry: scratch, el, frame }, true).catch(() => false);
+      if (!clean) {
+        await settings.reload();
+        await scopes.reset();
+        await ctx.remark();
+        queue = pending();
+      }
+    }
+  } finally {
+    await unguard();
+    await scopes.detach();
+    await cdp.detach().catch(() => undefined);
+  }
+  const ms = Date.now() - started;
+  recordPage(store, {
+    ...pageRef(job),
+    locale: job.locale,
+    viewport: job.viewport,
+    ...stats,
+    captured: mine.length,
+    ms,
+  });
+  return { captured: mine.length, duplicates: stats.duplicates, truncated: stats.truncated, ms };
+}
+
+/** Réunit les états de toutes les pages du rapport dans `states.json` et rend son contenu. */
+export function writeStatesJson(outDir: string): StatesJson {
+  const data = takeStates(outDir);
+  mkdirSync(outDir, { recursive: true });
+  writeFileSync(path.join(outDir, "states.json"), JSON.stringify(data, null, 2));
+  return data;
+}

@@ -1,0 +1,66 @@
+import { describe, expect, it } from "vitest";
+
+import type { LauncherInfo } from "../../../../../src/server/launcher-types.js";
+import {
+  buildCommand,
+  shellArg,
+} from "../../../../../viewer/src/features/launcher/libs/command.js";
+import { initialForm } from "../../../../../viewer/src/features/launcher/libs/form.js";
+
+const info = (over: Partial<LauncherInfo> = {}): LauncherInfo => ({
+  version: 1,
+  configFile: "render-atlas.config.ts",
+  locales: ["fr", "en", "de"],
+  viewports: ["mobile", "desktop"],
+  scenarios: true,
+  defaults: { workers: 4, scale: 2, statesMax: 40, statesTime: 120 },
+  run: null,
+  latestReport: null,
+  ...over,
+});
+
+describe("buildCommand", () => {
+  it("rend la commande nue avec les défauts", () => {
+    expect(buildCommand(initialForm(info()), info())).toBe("render-atlas capture");
+  });
+
+  it("met --locale all quand toutes les langues sont cochées", () => {
+    const form = { ...initialForm(info()), locales: ["fr", "en", "de"] };
+    expect(buildCommand(form, info())).toBe("render-atlas capture --locale all");
+  });
+
+  it("liste les langues et écrans choisis", () => {
+    const form = { ...initialForm(info()), locales: ["en", "de"], viewports: ["mobile"] };
+    expect(buildCommand(form, info())).toBe(
+      "render-atlas capture --locale en,de --viewport mobile",
+    );
+  });
+
+  it("ajoute only (entre apostrophes), workers et scale s'ils changent", () => {
+    const form = { ...initialForm(info()), only: "/blog/*", workers: "2", scale: 3 as const };
+    expect(buildCommand(form, info())).toBe(
+      "render-atlas capture --only '/blog/*' --workers 2 --scale 3",
+    );
+  });
+
+  it("ajoute --states et seulement les limites changées", () => {
+    const form = { ...initialForm(info()), states: true, statesTime: "60" };
+    expect(buildCommand(form, info())).toBe("render-atlas capture --states --states-time 60");
+  });
+
+  it("ajoute --scenarios seulement si la config en a", () => {
+    const form = { ...initialForm(info()), scenarios: true };
+    expect(buildCommand(form, info())).toBe("render-atlas capture --scenarios");
+    expect(buildCommand(form, info({ scenarios: false }))).toBe("render-atlas capture");
+  });
+});
+
+describe("shellArg", () => {
+  it("laisse nu un argument sûr", () => {
+    expect(shellArg("/blog/post,/about")).toBe("/blog/post,/about");
+  });
+
+  it("échappe les apostrophes", () => {
+    expect(shellArg("it's here")).toBe("'it'\\''s here'");
+  });
+});

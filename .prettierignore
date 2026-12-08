@@ -1,0 +1,5 @@
+dist
+viewer/.next
+viewer/out
+reports
+package-lock.json

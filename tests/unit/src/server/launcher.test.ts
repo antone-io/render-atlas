@@ -1,0 +1,273 @@
+import http from "node:http";
+import path from "node:path";
+
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import {
+  commandLine,
+  createLauncher,
+  runRequestToFlags,
+  type Launcher,
+} from "../../../../src/server/launcher.js";
+import type { LauncherInfo, RunStatus } from "../../../../src/server/launcher-types.js";
+import { startViewServer } from "../../../../src/server/view-server.js";
+import { makeConfig, makeTempDir, writeFile } from "../../helpers.js";
+
+describe("runRequestToFlags", () => {
+  it("turns every option into its CLI flag", () => {
+    expect(
+      runRequestToFlags({
+        only: "/settings",
+        locales: ["fr", "en"],
+        viewports: ["desktop"],
+        workers: 2,
+        scale: 1,
+        states: true,
+        statesMax: 10,
+        statesTime: 30,
+        scenarios: true,
+      }),
+    ).toEqual([
+      "--only",
+      "/settings",
+      "--locale",
+      "fr,en",
+      "--viewport",
+      "desktop",
+      "--workers",
+      "2",
+      "--scale",
+      "1",
+      "--states",
+      "--states-max",
+      "10",
+      "--states-time",
+      "30",
+      "--scenarios",
+    ]);
+  });
+
+  it("gives no flag for empty or false options, and ignores unknown fields", () => {
+    expect(
+      runRequestToFlags({
+        only: "",
+        locales: [],
+        states: false,
+        statesMax: 5,
+        scenarios: false,
+        extra: 1,
+      }),
+    ).toEqual([]);
+    expect(runRequestToFlags({})).toEqual([]);
+  });
+
+  it("refuses wrong types", () => {
+    expect(() => runRequestToFlags(null)).toThrow("JSON object");
+    expect(() => runRequestToFlags([])).toThrow("JSON object");
+    expect(() => runRequestToFlags({ locales: "fr" })).toThrow("locales");
+    expect(() => runRequestToFlags({ locales: [""] })).toThrow("locales");
+    expect(() => runRequestToFlags({ workers: 1.5 })).toThrow("workers");
+    expect(() => runRequestToFlags({ workers: "2" })).toThrow("workers");
+    expect(() => runRequestToFlags({ states: "yes" })).toThrow("states");
+    expect(() => runRequestToFlags({ only: 3 })).toThrow("only");
+  });
+});
+
+describe("commandLine", () => {
+  it("quotes the values that the shell would read", () => {
+    expect(commandLine(["--states", "--locale", "all"])).toBe(
+      "render-atlas capture --states --locale all",
+    );
+    expect(commandLine(["--only", "/$,/pricing$"])).toBe(
+      "render-atlas capture --only '/$,/pricing$'",
+    );
+    expect(commandLine(["--only", "it's"])).toBe("render-atlas capture --only 'it'\\''s'");
+  });
+});
+
+// Faux cli.js : écrit un rapport et sa ligne `report:`, ou attend SIGINT avec `--only slow`.
+const FAKE_CLI = `
+import { mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+const args = process.argv.slice(2);
+console.log("[render-atlas] args " + JSON.stringify(args));
+if (args.includes("slow")) {
+  process.on("SIGINT", () => { console.log("[render-atlas] session revoked"); process.exit(130); });
+  console.log("[render-atlas] waiting");
+  setInterval(() => {}, 1000);
+} else if (args.includes("fail")) {
+  console.error("[render-atlas] ✗ boom");
+  process.exit(1);
+} else {
+  const dir = path.join(process.cwd(), "reports", "2026-12-08_10-00-00");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, "summary.json"), JSON.stringify({ run: "new" }));
+  console.error("a line on stderr");
+  console.log("[render-atlas] report: " + dir);
+}
+`;
+
+describe("launcher server", () => {
+  const tmp = makeTempDir();
+  let launcher: Launcher;
+  let server: http.Server;
+  let port = 0;
+
+  beforeAll(async () => {
+    writeFile(tmp.dir, "reports/2026-12-01_10-00-00/summary.json", JSON.stringify({ run: "old" }));
+    writeFile(tmp.dir, "viewer/index.html", "<h1>pages</h1>");
+    writeFile(tmp.dir, "viewer/run/index.html", "<h1>launcher</h1>");
+    writeFile(tmp.dir, "viewer/_next/app.js", "app");
+    writeFile(tmp.dir, "viewer/atlas-data.js", "stale");
+    const cliPath = writeFile(tmp.dir, "fake-cli.mjs", FAKE_CLI);
+    const config = makeConfig({ locales: ["fr", "en"], outDir: path.join(tmp.dir, "reports") });
+    launcher = createLauncher({ config, cwd: tmp.dir, cliPath });
+    server = await startViewServer({
+      reportDir: launcher.reportDir,
+      viewerDir: path.join(tmp.dir, "viewer"),
+      port: 0,
+      handle: launcher.handle,
+      launcher: true,
+    });
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("no port");
+    port = address.port;
+  });
+
+  afterAll(async () => {
+    await launcher.stop();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    tmp.cleanup();
+  });
+
+  type Res = { status: number; body: string; json: () => unknown };
+  function request(
+    urlPath: string,
+    init: { method?: string; headers?: Record<string, string>; body?: string } = {},
+  ) {
+    return new Promise<Res>((resolve, reject) => {
+      const req = http.request(
+        {
+          host: "127.0.0.1",
+          port,
+          path: urlPath,
+          method: init.method ?? "GET",
+          headers: { host: `127.0.0.1:${port}`, ...init.headers },
+        },
+        (res) => {
+          let body = "";
+          res.setEncoding("utf8");
+          res.on("data", (chunk: string) => (body += chunk));
+          res.on("end", () =>
+            resolve({ status: res.statusCode ?? 0, body, json: () => JSON.parse(body) }),
+          );
+        },
+      );
+      req.on("error", reject);
+      req.end(init.body);
+    });
+  }
+  const post = (urlPath: string, body: unknown, headers: Record<string, string> = {}) =>
+    request(urlPath, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...headers },
+      body: typeof body === "string" ? body : JSON.stringify(body),
+    });
+
+  async function waitFor(check: (run: RunStatus) => boolean): Promise<RunStatus> {
+    for (let i = 0; i < 100; i++) {
+      const run = (await request("/api/run")).json() as RunStatus;
+      if (check(run)) return run;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    throw new Error("timeout");
+  }
+
+  it("refuses a Host that is not local (DNS rebinding)", async () => {
+    expect(
+      (await request("/api/launcher", { headers: { host: `evil.example:${port}` } })).status,
+    ).toBe(403);
+    expect((await request("/api/launcher", { headers: { host: "127.0.0.1:1" } })).status).toBe(403);
+    expect(
+      (await request("/api/launcher", { headers: { host: `localhost:${port}` } })).status,
+    ).toBe(200);
+  });
+
+  it("refuses a POST from another site or without JSON", async () => {
+    expect((await post("/api/run", {}, { origin: "http://evil.example" })).status).toBe(403);
+    expect((await post("/api/run", {}, { "content-type": "text/plain" })).status).toBe(415);
+    expect((await request("/api/run", { method: "POST", body: "{}" })).status).toBe(415);
+    expect((await post("/api/run", "{nope")).status).toBe(400);
+    expect((await post("/api/run", { only: "x".repeat(20_000) })).status).toBe(413);
+  });
+
+  it("refuses options that the CLI would refuse, with its message", async () => {
+    const res = await post("/api/run", { locales: ["de"] });
+    expect(res.status).toBe(400);
+    expect(res.json()).toEqual({ error: "--locale: fr, en or all" });
+    expect((await post("/api/run", { scale: 4 })).status).toBe(400);
+  });
+
+  it("gives the launcher info, with the latest report", async () => {
+    const info = (await request("/api/launcher")).json() as LauncherInfo;
+    expect(info).toMatchObject({
+      version: 1,
+      configFile: path.relative(tmp.dir, "/project/render-atlas.config.mjs"),
+      locales: ["fr", "en"],
+      viewports: ["desktop", "mobile"],
+      scenarios: false,
+      run: null,
+      latestReport: path.join("reports", "2026-12-01_10-00-00"),
+    });
+    expect((await request("/api/run")).status).toBe(404);
+  });
+
+  it("serves the launcher page at /, the Pages gallery at /pages/, never atlas-data.js", async () => {
+    expect((await request("/")).body).toBe("<h1>launcher</h1>");
+    expect((await request("/pages/")).body).toBe("<h1>pages</h1>");
+    expect((await request("/pages/_next/app.js")).body).toBe("app");
+    expect((await request("/atlas-data.js")).status).toBe(404);
+    expect((await request("/pages/atlas-data.js")).status).toBe(404);
+    expect((await request("/atlas/summary.json")).json()).toEqual({ run: "old" });
+  });
+
+  it("runs a capture: log, report line, done, then /atlas/ serves the new report", async () => {
+    const started = await post("/api/run", { locales: ["en"], states: true, statesMax: 5 });
+    expect(started.status).toBe(200);
+    expect((started.json() as RunStatus).state).toBe("running");
+    const run = await waitFor((r) => r.state !== "running");
+    expect(run).toMatchObject({
+      state: "done",
+      exitCode: 0,
+      reportDir: path.join("reports", "2026-12-08_10-00-00"),
+    });
+    expect(run.command).toBe("render-atlas capture --locale en --states --states-max 5");
+    expect(run.log[0]).toBe(
+      `[render-atlas] args ${JSON.stringify(["capture", "--locale", "en", "--states", "--states-max", "5", "--no-serve"])}`,
+    );
+    expect(run.log).toContain("a line on stderr");
+    expect(run.logTotal).toBe(3);
+    const tail = (await request("/api/run?since=2")).json() as RunStatus;
+    expect(tail).toMatchObject({ logStart: 2, logTotal: 3 });
+    expect(tail.log).toHaveLength(1);
+    expect((await request("/atlas/summary.json")).json()).toEqual({ run: "new" });
+  });
+
+  it("marks a failed capture", async () => {
+    await post("/api/run", { only: "fail" });
+    expect(await waitFor((r) => r.state !== "running")).toMatchObject({
+      state: "failed",
+      exitCode: 1,
+    });
+  });
+
+  it("allows one run at a time (409), and stops it with SIGINT", async () => {
+    expect((await post("/api/run", { only: "slow" })).status).toBe(200);
+    await waitFor((r) => r.log.includes("[render-atlas] waiting"));
+    expect((await post("/api/run", {})).status).toBe(409);
+    expect((await post("/api/stop", "")).status).toBe(200);
+    const run = await waitFor((r) => r.state !== "running");
+    expect(run).toMatchObject({ state: "stopped", exitCode: 130 });
+    expect(run.log).toContain("[render-atlas] session revoked");
+  });
+});
