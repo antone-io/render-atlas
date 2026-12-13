@@ -7,6 +7,8 @@ export const SCALES: Scale[] = [1, 2, 3];
 /** État du formulaire. Les nombres restent des chaînes : un champ vide ou en cours de saisie reste éditable. */
 export type LauncherForm = {
   only: string;
+  /** Pages enfants des chemins de `only` comprises (défaut). Décoché : la page seule (`$` final). */
+  children: boolean;
   locales: string[];
   viewports: string[];
   workers: string;
@@ -15,6 +17,8 @@ export type LauncherForm = {
   statesMax: string;
   statesTime: string;
   scenarios: boolean;
+  /** Ids des personas (`--persona`), vide si la config n'en a pas. */
+  personas: string[];
 };
 
 /** Mêmes défauts que la CLI : première langue, `desktop` ou le premier écran. */
@@ -27,13 +31,32 @@ export function defaultViewports(info: LauncherInfo): string[] {
   return info.viewports.slice(0, 1);
 }
 
+/** Ids des personas de la config, dans son ordre. */
+export function personaIds(info: LauncherInfo): string[] {
+  return (info.personas ?? []).map((p) => p.id);
+}
+
+/** Même défaut que la CLI : la première persona, ou aucune. */
+export function defaultPersonas(info: LauncherInfo): string[] {
+  return personaIds(info).slice(0, 1);
+}
+
 function toScale(value: number): Scale {
   return value === 1 || value === 3 ? value : 2;
+}
+
+/** Options du choix d'échelle : SegmentedFilter ne manie que des chaînes. */
+export const SCALE_OPTIONS = SCALES.map((scale) => ({ value: String(scale), label: `${scale}x` }));
+
+/** Valeur d'un segment (`"1"`, `"2"`, `"3"`) → échelle ; inconnue : 2, comme la CLI. */
+export function parseScale(value: string): Scale {
+  return toScale(Number(value));
 }
 
 export function initialForm(info: LauncherInfo): LauncherForm {
   return {
     only: "",
+    children: true,
     locales: defaultLocales(info),
     viewports: defaultViewports(info),
     workers: String(info.defaults.workers),
@@ -42,7 +65,23 @@ export function initialForm(info: LauncherInfo): LauncherForm {
     statesMax: String(info.defaults.statesMax),
     statesTime: String(info.defaults.statesTime),
     scenarios: false,
+    personas: defaultPersonas(info),
   };
+}
+
+/**
+ * Valeur de `--only` envoyée. Case « pages enfants » décochée : un `$` final sur chaque chemin
+ * ou URL (la page seule) ; un filtre texte (`projects`) reste tel quel.
+ */
+export function onlyValue(form: Pick<LauncherForm, "only" | "children">): string {
+  const only = form.only.trim();
+  if (!only || form.children) return only;
+  return only
+    .split(",")
+    .map((f) => f.trim())
+    .filter(Boolean)
+    .map((f) => (/^(\/|https?:\/\/)/.test(f) && !f.endsWith("$") ? `${f}$` : f))
+    .join(",");
 }
 
 /** Ajoute ou retire une valeur, en gardant l'ordre de la config (`known`). */
@@ -57,8 +96,9 @@ function toInteger(value: string): number | null {
 }
 
 /** Premier problème du formulaire (texte visible), null si la capture peut partir. Mêmes règles que la CLI. */
-export function formError(form: LauncherForm): string | null {
+export function formError(form: LauncherForm, info?: LauncherInfo): string | null {
   if (!form.locales.length) return "Pick at least one locale.";
+  if (info && personaIds(info).length && !form.personas.length) return "Pick at least one account.";
   if (!form.viewports.length) return "Pick at least one viewport.";
   const workers = toInteger(form.workers);
   if (workers === null || workers < 1) return "Workers: integer >= 1.";
@@ -82,7 +122,7 @@ export function toRunRequest(form: LauncherForm, info: LauncherInfo): RunRequest
     workers: Number(form.workers),
     scale: form.scale,
   };
-  const only = form.only.trim();
+  const only = onlyValue(form);
   if (only) request.only = only;
   if (form.states) {
     request.states = true;
@@ -90,5 +130,6 @@ export function toRunRequest(form: LauncherForm, info: LauncherInfo): RunRequest
     request.statesTime = Number(form.statesTime);
   }
   if (form.scenarios && info.scenarios) request.scenarios = true;
+  if (form.personas.length) request.personas = [...form.personas];
   return request;
 }

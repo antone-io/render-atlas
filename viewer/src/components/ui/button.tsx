@@ -1,12 +1,13 @@
 "use client";
 
 /**
- * Repris de RenderFlow : src/components/ui/display/button.tsx (+ src/lib/utils/app/button-size.ts,
- * copié dans libs/button-size.ts). Classes inchangées.
- * Variantes gardées : lignes de menu (`menu`, `menu-danger`, `menu-warning`), `subtle`,
- * `secondary` et `ghost` (en-têtes de `Modal`). Retirés : autres variantes, chargement, libellé
- * roulant. `href` rend un simple `<a>` (pas de routage next-intl dans la galerie).
- * Différences : `variant` vaut `menu` et `size` vaut `auto` par défaut (usages de la galerie).
+ * Bouton unique de la galerie. Repris de RenderFlow (src/components/ui/display/button.tsx), restylé
+ * façon Coolify (DESIGN.md P4 « Buttons ») : 32 px, texte 13 px, arrondi 6 px, tranche de 2 px
+ * sous les boutons pleins, qui montent de 1 px au survol et s'enfoncent au clic.
+ * Variantes pleines : `primary` (violet, une seule par zone), `secondary` (neutre), `danger`.
+ * Variantes plates : `ghost`, `subtle`, lignes de menu (`menu`, `menu-danger`, `menu-warning`).
+ * `href` rend un simple `<a>` (pas de routage : la galerie s'ouvre en file://).
+ * `variant` vaut `menu` et `size` vaut `auto` par défaut (usages historiques de la galerie).
  */
 import {
   forwardRef,
@@ -32,7 +33,8 @@ import { MENU_DANGER_CLASS } from "@/libs/menu";
 // Ré-export : les appelants importent le type depuis le bouton.
 export type { ButtonAttached, ButtonRadius, ButtonSize };
 
-export type ButtonVariant = "secondary" | "ghost" | "menu" | "menu-danger" | "menu-warning" | "subtle";
+export type ButtonVariant =
+  "primary" | "secondary" | "danger" | "ghost" | "menu" | "menu-danger" | "menu-warning" | "subtle";
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
@@ -55,35 +57,33 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   attached?: ButtonAttached;
 }
 
+const DISABLED = "disabled:cursor-not-allowed disabled:opacity-50";
+
+// Relief des boutons pleins : tranche de 2 px, +1 px au survol, enfoncé au clic, rien si désactivé.
+const RAISED =
+  "shadow-depth not-disabled:hover:-translate-y-px not-disabled:hover:shadow-depth-hover " +
+  "not-disabled:active:translate-y-0.5 not-disabled:active:shadow-none disabled:shadow-none";
+
 const variantClassMap: Record<ButtonVariant, string> = {
-  secondary:
-    "bg-white/4 text-default shadow-btn-neutral border border-secondary " +
-    "after:absolute after:inset-0 after:content-[''] after:bg-linear-to-b after:from-white/6 after:to-transparent after:pointer-events-none after:transition-[background-color] after:duration-150 after:ease-in-out " +
-    "hover:bg-white/8 hover:after:from-white/4 " +
-    "active:bg-white/12 active:after:from-white/3 " +
-    "disabled:opacity-50 disabled:cursor-not-allowed",
-  ghost:
-    "bg-transparent text-muted hover:text-default disabled:opacity-50 disabled:cursor-not-allowed",
-  // Ligne de menu ou de liste : survol translucide, visible sur toutes les surfaces.
-  menu:
-    "bg-transparent text-default hover:bg-white/5 focus-visible:bg-white/5 justify-start text-left " +
-    "disabled:opacity-50 disabled:cursor-not-allowed",
-  "menu-danger":
-    `bg-transparent ${MENU_DANGER_CLASS} justify-start text-left ` +
-    "disabled:opacity-50 disabled:cursor-not-allowed",
-  "menu-warning":
-    "bg-transparent text-warning hover:bg-warning-10 justify-start text-left " +
-    "disabled:opacity-50 disabled:cursor-not-allowed",
+  primary:
+    "border border-brand-press bg-linear-to-b from-brand-hover to-brand-press text-brand-foreground " +
+    "shadow-depth-brand not-disabled:hover:-translate-y-px not-disabled:hover:shadow-depth-brand-hover " +
+    `not-disabled:active:translate-y-0.5 not-disabled:active:shadow-none disabled:shadow-none ${DISABLED}`,
+  secondary: `border border-hairline bg-white/6 text-fg hover:bg-white/10 ${RAISED} ${DISABLED}`,
+  danger: `border border-hairline bg-white/6 text-error hover:bg-error/10 ${RAISED} ${DISABLED}`,
+  ghost: `bg-transparent text-fg-dim hover:bg-white/6 hover:text-fg ${DISABLED}`,
+  // Ligne de menu ou de liste : fond `hover` au survol et au focus clavier.
+  menu: `bg-transparent text-fg hover:bg-hover focus-visible:bg-hover justify-start text-left ${DISABLED}`,
+  "menu-danger": `bg-transparent ${MENU_DANGER_CLASS} justify-start text-left ${DISABLED}`,
+  "menu-warning": `bg-transparent text-warning hover:bg-warning/10 justify-start text-left ${DISABLED}`,
   // Action discrète (lien tertiaire, fermer, effacer) : plus effacée que ghost.
-  subtle:
-    "bg-transparent text-tertiary hover:text-default disabled:opacity-50 disabled:cursor-not-allowed",
+  subtle: `bg-transparent text-fg-faint hover:text-fg ${DISABLED}`,
 };
 
+// Icône seule (`icon-button` de Coolify) : fond translucide au survol.
 const iconOnlyVariantClassMap: Partial<Record<ButtonVariant, string>> = {
-  ghost:
-    "text-muted hover:bg-hover hover:text-default disabled:opacity-50 disabled:cursor-not-allowed",
-  subtle:
-    "text-tertiary hover:bg-hover hover:text-default disabled:opacity-50 disabled:cursor-not-allowed",
+  ghost: `text-fg-faint hover:bg-white/7 hover:text-fg ${DISABLED}`,
+  subtle: `text-fg-faint hover:bg-white/7 hover:text-fg ${DISABLED}`,
 };
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
@@ -109,7 +109,8 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
     ref: Ref<HTMLButtonElement>,
   ) => {
     const classes = cn(
-      "relative overflow-hidden inline-flex items-center justify-center gap-1.5 font-medium transition-[background-color,box-shadow,color,opacity] duration-150 ease-in-out outline-none",
+      "relative inline-flex items-center justify-center gap-1.5 whitespace-nowrap font-medium outline-none select-none",
+      "transition-[background-color,border-color,box-shadow,color,opacity,transform] duration-[120ms] ease-out",
       // Focus clavier unique pour toutes les variantes, en <button> comme en lien <a>.
       "focus-visible:shadow-focus-ring",
       buttonShapeClass(iconOnly, radius, attached),
@@ -120,7 +121,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
       attachedBorderClass(attached),
       buttonSizeClass(size, iconOnly),
       fullWidth && "w-full",
-      active && "bg-hover text-default",
+      active && "bg-white/10 text-fg",
       className,
     );
 

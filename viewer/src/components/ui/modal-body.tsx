@@ -24,15 +24,14 @@ interface ModalBodyProps {
 
 /**
  * Puits d'une modale de formulaire (modèle Coolify : carte + puits) : fond
- * `settings-well`, marge 16 px, champs espacés de 16 px. Les `Input`,
- * `Textarea` et `NumberInput` du puits prennent la variante `settings`.
+ * `card`, marge 16 px, champs espacés de 16 px.
  */
 export const ModalBody: FC<ModalBodyProps> = ({ scroll, flush, className, children }) => (
   <div
     data-slot="modal-body"
     data-scroll={scroll ? "" : undefined}
     className={cn(
-      "relative min-h-0 rounded-lg border border-white/7 bg-settings-well",
+      "relative min-h-0 rounded-lg border border-well-border bg-card shadow-well",
       flush ? "overflow-hidden" : "p-4 space-y-4",
       scroll && "flex-1 overflow-y-auto overscroll-contain",
       className,

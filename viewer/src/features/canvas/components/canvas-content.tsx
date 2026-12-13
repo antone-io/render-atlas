@@ -1,7 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FC } from "react";
+import { ImageOff } from "lucide-react";
 import type { Summary } from "@core/report/types";
+import { CaptureMenu } from "@/components/capture-menu/capture-menu";
+import { EmptyState } from "@/components/ui/empty-state";
 import { useCanvasView } from "../hooks/use-canvas-view";
 import {
   buildCanvasData,
@@ -10,21 +13,24 @@ import {
   type Size,
   type StateSource,
 } from "../libs/layout";
+import {
+  countText,
+  hitsText,
+  nextPick,
+  NO_SEARCH,
+  withPersona,
+  type CanvasPick,
+  type CanvasSearch,
+} from "../libs/filters";
 import { MAX_Z, searchItems } from "../libs/view";
 import styles from "../canvas.module.css";
-import { CanvasMessage } from "./canvas-message";
 import { CanvasToolbar } from "./canvas-toolbar";
 import { CanvasWorld } from "./canvas-world";
-import { CaptureMenu } from "@/components/capture-menu/capture-menu";
 import { Minimap } from "./minimap";
 import { SelectionPanel } from "./selection-panel";
 import { ZoomBar } from "./zoom-bar";
 
 type Props = { summary: Summary; states: StateSource[]; scenarios: ScenarioSource[] };
-
-type Pick = { locale: string; viewport: string };
-type Search = { q: string; hits: number[]; hit: number };
-const NO_SEARCH: Search = { q: "", hits: [], hit: -1 };
 
 export const CanvasContent: FC<Props> = ({ summary, states, scenarios }) => {
   const density = summary.options?.scale || 1;
@@ -54,9 +60,9 @@ export const CanvasContent: FC<Props> = ({ summary, states, scenarios }) => {
     () =>
       buildCanvasData(
         {
-          results: summary.results,
-          states,
-          scenarios,
+          results: withPersona(summary.results),
+          states: withPersona(states as Array<StateSource & { persona?: string }>),
+          scenarios: withPersona(scenarios as Array<ScenarioSource & { persona?: string }>),
           locales: summary.options?.locales ?? [],
           order: summary.order,
         },
@@ -71,7 +77,7 @@ export const CanvasContent: FC<Props> = ({ summary, states, scenarios }) => {
     }),
     [layouts],
   );
-  const [pick, setPick] = useState<Pick | null>(null);
+  const [pick, setPick] = useState<CanvasPick | null>(null);
   const layout =
     layouts.find((l) => pick && l.locale === pick.locale && l.viewport === pick.viewport) ??
     layouts[0];
@@ -82,7 +88,7 @@ export const CanvasContent: FC<Props> = ({ summary, states, scenarios }) => {
   const closeMenu = useCallback(() => setMenu(null), []);
   const [focus, setFocus] = useState<{ i: number; n: number } | null>(null);
   const [query, setQuery] = useState("");
-  const [search, setSearch] = useState<Search>(NO_SEARCH);
+  const [search, setSearch] = useState<CanvasSearch>(NO_SEARCH);
 
   const viewportRef = useRef<HTMLDivElement>(null);
   const worldRef = useRef<HTMLDivElement>(null);
@@ -137,7 +143,7 @@ export const CanvasContent: FC<Props> = ({ summary, states, scenarios }) => {
       if (!layout) return;
       const t = query.trim().toLowerCase();
       if (!t) return setSearch(NO_SEARCH);
-      let next: Search;
+      let next: CanvasSearch;
       if (t !== search.q || !search.hits.length)
         next = { q: t, hits: searchItems(layout.items, t), hit: 0 };
       else next = { ...search, hit: (search.hit + dir + search.hits.length) % search.hits.length };
@@ -179,17 +185,8 @@ export const CanvasContent: FC<Props> = ({ summary, states, scenarios }) => {
   }, [fitAll, zoomTo100, zoomBy, focusItem, selected]);
 
   const onPick = useCallback(
-    (key: keyof Pick, value: string) => {
-      const current = layout ?? { locale: "", viewport: "" };
-      const next = { locale: current.locale, viewport: current.viewport, [key]: value };
-      // Couple absent (pas de mobile en anglais, par exemple) : l'autre filtre suit.
-      if (!layouts.some((l) => l.locale === next.locale && l.viewport === next.viewport)) {
-        const other = key === "locale" ? "viewport" : "locale";
-        const found = layouts.find((l) => l[key] === value);
-        if (found) next[other] = found[other];
-      }
-      setPick(next);
-    },
+    (key: keyof CanvasPick, value: string) =>
+      setPick(nextPick(layouts, layout ?? { locale: "", viewport: "" }, key, value)),
     [layout, layouts],
   );
 
@@ -223,11 +220,6 @@ export const CanvasContent: FC<Props> = ({ summary, states, scenarios }) => {
   const item = layout && selected >= 0 ? layout.items[selected] : undefined;
   const images = layout ? layout.items.filter((i) => i.file).length : 0;
   const pages = layout ? layout.sections.length : 0;
-  const hitsText = search.q
-    ? search.hits.length
-      ? `${search.hit + 1}/${search.hits.length}`
-      : "no match"
-    : "";
 
   const menuItem = menu && layout ? layout.items[menu.i] : undefined;
   const menuAt =
@@ -239,7 +231,7 @@ export const CanvasContent: FC<Props> = ({ summary, states, scenarios }) => {
     <>
       <CanvasToolbar
         startedAt={summary.startedAt}
-        count={`${images} ${images === 1 ? "image" : "images"} · ${pages} ${pages === 1 ? "page" : "pages"}`}
+        count={countText(images, pages)}
         filters={filters}
         layouts={layouts}
         locale={layout?.locale ?? ""}
@@ -247,7 +239,7 @@ export const CanvasContent: FC<Props> = ({ summary, states, scenarios }) => {
         onPick={onPick}
         query={query}
         onQuery={setQuery}
-        hitsText={hitsText}
+        hitsText={hitsText(search)}
         onStep={runSearch}
       />
       <div className="relative min-h-0 flex-1" data-canvas-stage>
@@ -259,8 +251,12 @@ export const CanvasContent: FC<Props> = ({ summary, states, scenarios }) => {
           </div>
         </div>
         {!layout && (
-          <div className="pointer-events-none absolute inset-0 flex">
-            <CanvasMessage kind="empty" />
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
+            <EmptyState
+              icon={<ImageOff />}
+              title="No capture in this report"
+              className="max-w-md"
+            />
           </div>
         )}
         {layout && (

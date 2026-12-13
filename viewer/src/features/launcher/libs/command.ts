@@ -1,6 +1,13 @@
 // Imports relatifs seulement : testé par Vitest depuis la racine du dépôt (sans alias).
 import type { LauncherInfo } from "../../../../../src/server/launcher-types.ts";
-import { defaultLocales, defaultViewports, type LauncherForm } from "./form.ts";
+import {
+  defaultLocales,
+  defaultPersonas,
+  defaultViewports,
+  onlyValue,
+  personaIds,
+  type LauncherForm,
+} from "./form.ts";
 
 /** Argument shell : laissé nu s'il est sûr, sinon entre apostrophes (`/blog/*` → `'/blog/*'`). */
 export function shellArg(value: string): string {
@@ -25,7 +32,7 @@ function listFlag(selected: string[], known: string[], fallback: string[]): stri
  */
 export function buildCommand(form: LauncherForm, info: LauncherInfo): string {
   const parts = ["render-atlas", "capture"];
-  const only = form.only.trim();
+  const only = onlyValue(form);
   if (only) parts.push("--only", shellArg(only));
   const locale = listFlag(form.locales, info.locales, defaultLocales(info));
   if (locale) parts.push("--locale", shellArg(locale));
@@ -44,5 +51,7 @@ export function buildCommand(form: LauncherForm, info: LauncherInfo): string {
       parts.push("--states-time", shellArg(time));
   }
   if (form.scenarios && info.scenarios) parts.push("--scenarios");
+  const persona = listFlag(form.personas, personaIds(info), defaultPersonas(info));
+  if (persona) parts.push("--persona", shellArg(persona));
   return parts.join(" ");
 }

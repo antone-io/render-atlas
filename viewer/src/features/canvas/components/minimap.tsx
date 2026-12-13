@@ -3,7 +3,16 @@
 import { useEffect, useRef, type FC } from "react";
 import type { CanvasView } from "../hooks/use-canvas-view";
 import type { CanvasLayout } from "../libs/layout";
+import { cn } from "@/libs/cn";
+import { FLOATING_PANEL_CLASS } from "@/libs/menu";
 import { miniScale, miniViewport } from "../libs/view";
+
+// Dessin sur <canvas> : pas de classes Tailwind, valeurs des jetons de globals.css.
+const SECTION = "#1f1f1f"; // proche de --color-coolgray-100
+const PAGE = "#5c5c5c";
+const CAPTURE = "#454545";
+const ACCENT = "#a391ff"; // --color-brand-light
+const ACCENT_FILL = "rgb(163 145 255 / 0.14)";
 
 type Props = { layout: CanvasLayout; selected: number; view: CanvasView };
 
@@ -31,10 +40,10 @@ export const Minimap: FC<Props> = ({ layout, selected, view }) => {
     const g = base.getContext("2d");
     if (!g) return;
     g.scale(dpr, dpr);
-    g.fillStyle = "#262626";
+    g.fillStyle = SECTION;
     for (const s of layout.sections) g.fillRect(...r(s));
     for (const it of layout.items) {
-      g.fillStyle = it.kind === "page" ? "#5c5c5c" : "#454545";
+      g.fillStyle = it.kind === "page" ? PAGE : CAPTURE;
       g.fillRect(...r(it));
     }
     const draw = () => {
@@ -46,7 +55,7 @@ export const Minimap: FC<Props> = ({ layout, selected, view }) => {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       const it = selected >= 0 ? layout.items[selected] : undefined;
       if (it) {
-        ctx.fillStyle = "#38bdf8";
+        ctx.fillStyle = ACCENT;
         ctx.fillRect(
           (it.x - b.x) * k,
           (it.y - b.y) * k,
@@ -62,8 +71,8 @@ export const Minimap: FC<Props> = ({ layout, selected, view }) => {
         b,
         k,
       );
-      ctx.fillStyle = "rgb(56 189 248 / 0.14)";
-      ctx.strokeStyle = "#38bdf8";
+      ctx.fillStyle = ACCENT_FILL;
+      ctx.strokeStyle = ACCENT;
       ctx.lineWidth = 1.5;
       ctx.fillRect(v.x, v.y, v.w, v.h);
       ctx.strokeRect(v.x, v.y, v.w, v.h);
@@ -92,7 +101,7 @@ export const Minimap: FC<Props> = ({ layout, selected, view }) => {
   }, [layout, selected, onFrame, centerMini, area, viewRef]);
 
   return (
-    <div className="absolute right-4 bottom-4 z-20 rounded-xl border border-white/10 bg-neutral-900/95 p-1.5 shadow-2xl">
+    <div className={cn(FLOATING_PANEL_CLASS, "absolute right-4 bottom-4 z-20 p-1.5")}>
       <canvas ref={canvasRef} aria-label="Minimap" className="block cursor-pointer touch-none" />
     </div>
   );

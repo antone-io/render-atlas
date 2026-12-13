@@ -1,64 +1,108 @@
+/*
+ * Styles globaux de la galerie.
+ * Langage visuel repris de Coolify (https://github.com/coollabsio/coolify, Apache 2.0) :
+ * jetons, classes et formes de DESIGN.md (Part 1, P2 à P4), réécrits pour Tailwind v4 et React.
+ * Thème sombre seul. Aucune police ni ressource distante : les pages s'ouvrent aussi en file://.
+ * Catalogue des composants et règles d'usage : src/components/index.md.
+ */
 @import "tailwindcss";
 
 @theme {
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+  /* Polices : Geist si elle est installée sur la machine, sinon police système (rien n'est téléchargé). */
+  --font-sans:
+    "Geist Sans", "Geist", Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
 
-  /* Jetons de RenderFlow (src/styles/globals.css) utilisés par les composants repris dans
-     components/ui/ (ContextMenu, Button) : mêmes valeurs, même rendu. */
-  --color-elevated: #272729;
-  --color-hover: #2e2e31;
-  --color-default: #ffffff;
-  --color-muted: #c4c4c8;
-  --color-tertiary: #a1a1aa;
-  --color-danger: #9f1239;
-  --color-danger-light: #f87171;
-  --color-warning: #fbbf24;
-  --color-warning-10: rgb(251 191 36 / 0.1);
-  --color-primary: #60a5fa;
-  /* Modal, Tooltip, Tag (même source) : fond de carte, cadre et puits des modales « form ». */
-  --color-card: #18181b;
-  --color-settings-frame: #141416;
-  --color-settings-well: #1d1d20;
-  --border-color-secondary: #3a3a3d;
-  --animate-fade-in: fadeIn 0.2s ease;
-  /* Anneau de focus clavier unique (boutons, liens Button) */
-  --shadow-focus-ring: 0 0 0 1px var(--bg-primary), 0 0 0 3px rgba(96, 165, 250, 0.8);
-}
+  /* Tailles de texte de Coolify (P3) : 11 px méta, 13 px interface. 12 = text-xs, 14 = text-sm, 24 = text-2xl. */
+  --text-2xs: 11px;
+  --text-2xs--line-height: 16px;
+  --text-ui: 13px;
+  --text-ui--line-height: 20px;
 
-/* `border-default` = `--border-primary` lu sur l'élément (RenderFlow, même rendu). */
-@theme inline {
-  --border-color-default: var(--border-primary);
+  /* Surfaces (Coolify, thème sombre). Pas de gris codé en dur dans un composant : ces jetons. */
+  --color-app: #0a0a0a; /* fond de page et barre du haut */
+  --color-panel: #121212; /* barre d'outils, tuiles de grille, en-tête de tableau */
+  --color-card: #121212; /* puits d'une carte de premier niveau */
+  --color-card-frame: #0c0c0c; /* boîte extérieure d'une carte (panel 66 % + noir) */
+  --color-raised: oklch(22.64% 0 0); /* bulle d'aide, surface au survol */
+  --color-menu: oklch(25.2% 0 0); /* menus, listes, popovers : toujours opaques */
+  --color-menu-border: oklch(36% 0 0);
+  --color-hover: oklch(29.31% 0 0); /* ligne de menu survolée */
+  --color-control: rgb(255 255 255 / 3%); /* fond des champs et déclencheurs */
+  --color-control-border: rgb(255 255 255 / 8%);
+  --color-well-border: rgb(255 255 255 / 7%);
+  --color-divider: rgb(255 255 255 / 7%);
+  --color-hairline: rgb(255 255 255 / 8%); /* bord des cartes et boutons */
+  --color-chrome-border: rgb(255 255 255 / 6%); /* bord de la barre du haut */
+  --color-log: oklch(15.91% 0 0); /* fond des journaux et blocs de code */
+  --color-depth: rgb(255 255 255 / 8%); /* tranche de 2 px sous les boutons et tuiles */
+
+  /* Gris neutres de Coolify, gardés pour les classes bg-base et bg-coolgray-*. */
+  --color-base: oklch(17.3% 0 0);
+  --color-coolgray-100: oklch(20.9% 0 0);
+  --color-coolgray-200: oklch(24.35% 0 0);
+  --color-coolgray-300: oklch(26.03% 0 0);
+  --color-coolgray-400: oklch(27.68% 0 0);
+  --color-coolgray-500: oklch(31.71% 0 0);
+
+  /* Texte : principal, atténué (titres de carte, libellés), faible (méta, aides). */
+  --color-fg: oklch(96.12% 0 0);
+  --color-fg-dim: oklch(76.99% 0 0);
+  --color-fg-faint: oklch(65% 0 0);
+
+  /* Accent unique : violet Coolify (P1, P2). Le jaune est réservé aux vrais avertissements. */
+  --color-brand: #6b16ed;
+  --color-brand-hover: #7317ff;
+  --color-brand-press: #5a12c7;
+  --color-brand-depth: #4a0fa3;
+  --color-brand-light: #a391ff; /* texte et icônes violets sur fond sombre */
+  --color-brand-border: #8a4dff; /* bord d'une tuile active */
+  --color-brand-foreground: #ffffff;
+  --color-accent: #6b16ed;
+
+  /* États (Coolify, sombre). */
+  --color-success: oklch(72.27% 0.192 149.58);
+  --color-warning: oklch(88.13% 0.1507 91.7);
+  --color-warning-400: oklch(88.13% 0.1507 91.7);
+  --color-warning-700: oklch(55.38% 0.1207 66.44);
+  --color-error: oklch(66% 0.2 27.33);
+  --color-info: #a391ff;
+
+  /* Rayons (P3) : 6 px option et bouton (rounded-md), 8 px champ et puits (rounded-lg),
+     10 px menu (rounded-menu), 12 px boîte de carte (rounded-xl). */
+  --radius-menu: 10px;
+
+  /* Ombres (P2) : relief des boutons, menus, modales, anneau de focus. */
+  --shadow-depth: 0 2px 0 var(--color-depth);
+  --shadow-depth-hover: 0 3px 0 var(--color-depth);
+  --shadow-depth-brand: 0 2px 0 var(--color-brand-depth);
+  --shadow-depth-brand-hover: 0 3px 0 var(--color-brand-depth);
+  --shadow-dropdown: 0 4px 12px rgb(0 0 0 / 0.12), 0 2px 4px rgb(0 0 0 / 0.08);
+  --shadow-modal: 0 24px 64px rgb(0 0 0 / 0.55), 0 4px 16px rgb(0 0 0 / 0.4);
+  --shadow-well: 0 1px 2px rgb(0 0 0 / 25%);
+  --shadow-focus-ring: 0 0 0 1px var(--color-app), 0 0 0 3px rgb(163 145 255 / 0.55);
+
+  /* Mouvement (P3) : courbes de Coolify. */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --animate-fade-in: fadeIn 0.15s var(--ease-out);
 }
 
 :root {
   color-scheme: dark;
-  /* Bordures de RenderFlow (src/styles/globals.css) : lues par `border-default`. */
-  --border-primary: rgba(255, 255, 255, 0.08);
-  --border-secondary: rgba(255, 255, 255, 0.16);
-  /* Fond de page de RenderFlow : lu par l'anneau de focus. */
-  --bg-primary: #18181b;
+  /* Hauteur de la barre du haut (AppHeader) : sert aux barres collantes et au Canvas. */
+  --header-height: 3rem;
 }
 
 body {
-  @apply bg-neutral-950 text-neutral-200 antialiased;
+  @apply bg-app font-sans text-sm text-fg antialiased;
 }
 
 ::selection {
-  @apply bg-sky-500/30;
+  background: color-mix(in srgb, var(--color-brand) 45%, transparent);
 }
 
-/* Bouton neutre de RenderFlow (src/styles/globals.css, --shadow-btn-neutral) : lien actif de la barre. */
-@utility shadow-btn-neutral {
-  box-shadow:
-    0px -1px 0px 0px rgba(255, 255, 255, 0.06),
-    0px 0px 0px 1px rgba(255, 255, 255, 0.06),
-    0px 0px 0px 1px rgba(39, 39, 42, 1),
-    0px 0px 1px 1.5px rgba(0, 0, 0, 0.24),
-    0px 2px 2px 0px rgba(0, 0, 0, 0.24);
-}
-
-/* Fondu du voile de `Modal` (RenderFlow, src/styles/globals.css). */
+/* Fondu des voiles et des menus. */
 @keyframes fadeIn {
   from {
     opacity: 0;

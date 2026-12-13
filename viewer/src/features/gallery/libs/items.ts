@@ -1,19 +1,37 @@
-import { reportUrl } from "@/libs/report-source";
-import type { PageResult } from "@core/report/types";
-import { statusOf, type CaptureStatus } from "@core/report/status";
+// Imports relatifs seulement : fonctions pures testées par Vitest depuis la racine du dépôt.
+import { statusOf, type CaptureStatus } from "../../../../../src/report/status.ts";
+import type { PageResult } from "../../../../../src/report/types.ts";
 
 /** `state` et non `status` : PageResult.status est déjà le code HTTP. */
 export type Item = PageResult & { id: string; group: string; state: CaptureStatus };
 
-export type Filters = { status: string; viewport: string; locale: string; query: string };
+export type Filters = {
+  status: string;
+  viewport: string;
+  locale: string;
+  /** Persona (compte de test) ; `all` sans personas. */
+  persona: string;
+  query: string;
+};
 
 export const ALL = "all";
 export const STATUS_ORDER: CaptureStatus[] = ["ok", "redirect", "warn", "loading", "failed"];
 
 export function toItems(results: PageResult[]): Item[] {
   return results
-    .map((r, i) => ({ ...r, id: `${i}`, group: r.routeKey.split("/")[0] || "root", state: statusOf(r) }))
-    .sort((a, b) => a.routeKey.localeCompare(b.routeKey) || a.viewport.localeCompare(b.viewport) || a.locale.localeCompare(b.locale));
+    .map((r, i) => ({
+      ...r,
+      id: `${i}`,
+      group: r.routeKey.split("/")[0] || "root",
+      state: statusOf(r),
+    }))
+    .sort(
+      (a, b) =>
+        a.routeKey.localeCompare(b.routeKey) ||
+        (a.persona ?? "").localeCompare(b.persona ?? "") ||
+        a.viewport.localeCompare(b.viewport) ||
+        a.locale.localeCompare(b.locale),
+    );
 }
 
 /** `skip` ignore un filtre : les compteurs d'un groupe de filtres reflètent les autres filtres actifs. */
@@ -24,7 +42,10 @@ export function filterItems(items: Item[], filters: Filters, skip?: keyof Filter
       (skip === "status" || filters.status === ALL || item.state === filters.status) &&
       (skip === "viewport" || filters.viewport === ALL || item.viewport === filters.viewport) &&
       (skip === "locale" || filters.locale === ALL || item.locale === filters.locale) &&
-      (!query || item.route.toLowerCase().includes(query) || item.routeKey.toLowerCase().includes(query)),
+      (skip === "persona" || filters.persona === ALL || item.persona === filters.persona) &&
+      (!query ||
+        item.route.toLowerCase().includes(query) ||
+        item.routeKey.toLowerCase().includes(query)),
   );
 }
 
@@ -40,8 +61,16 @@ export function groupItems(items: Item[]): [string, Item[]][] {
   return [...groups];
 }
 
-export function uniqueValues(items: Item[], key: "viewport" | "locale"): string[] {
-  return [...new Set(items.map((item) => item[key]))];
+export function uniqueValues(items: Item[], key: "viewport" | "locale" | "persona"): string[] {
+  return [...new Set(items.map((item) => item[key]).filter((v): v is string => Boolean(v)))];
+}
+
+/** Persona en tête des métadonnées d'une capture : `agence · `, rien sans persona. */
+export const personaPrefix = (item: { persona?: string }) => (item.persona ? `${item.persona} · ` : "");
+
+/** Avertissements puis erreur d'une capture, dans l'ordre affiché sur la carte et la visionneuse. */
+export function captureNotes(item: Pick<Item, "warnings" | "error">): string[] {
+  return [...(item.warnings ?? []), ...(item.error ? [item.error] : [])];
 }
 
 /** Capture étroite (mobile) : affichée entière plutôt que rognée. */
@@ -54,14 +83,4 @@ export function formatDuration(ms: number): string {
   const seconds = ms / 1000;
   if (seconds < 60) return `${seconds.toFixed(1)} s`;
   return `${Math.floor(seconds / 60)} min ${Math.round(seconds % 60)} s`;
-}
-
-export function formatDate(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-  return date.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
-}
-
-export function imageUrl(file: string): string {
-  return reportUrl(file);
 }

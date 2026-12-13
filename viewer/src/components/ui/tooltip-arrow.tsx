@@ -1,4 +1,4 @@
-// Repris de RenderFlow : src/components/ui/feedback/tooltip-arrow.tsx (inchangé).
+// Repris de RenderFlow : src/components/ui/feedback/tooltip-arrow.tsx (couleurs de Coolify : `raised`).
 import type { FC } from "react";
 
 interface TooltipArrowProps {
@@ -22,7 +22,7 @@ export const TooltipArrow: FC<TooltipArrowProps> = ({
   return isRight ? (
     <>
       <div
-        className="absolute w-2 h-2 bg-card shadow-btn-neutral z-0 after:absolute after:inset-0 after:content-[''] after:bg-linear-to-b after:from-white/6 after:to-transparent after:pointer-events-none"
+        className="absolute z-0 h-2 w-2 bg-raised shadow-[0_0_0_1px_rgb(255_255_255/0.1)]"
         style={{
           top: "50%",
           left: "-3.5px",
@@ -30,7 +30,7 @@ export const TooltipArrow: FC<TooltipArrowProps> = ({
         }}
       />
       <div
-        className="absolute bg-card"
+        className="absolute bg-raised"
         style={{
           top: "50%",
           left: 0,
@@ -44,7 +44,7 @@ export const TooltipArrow: FC<TooltipArrowProps> = ({
   ) : (
     <>
       <div
-        className="absolute w-2 h-2 bg-card shadow-btn-neutral z-0 after:absolute after:inset-0 after:content-[''] after:bg-linear-to-b after:from-white/6 after:to-transparent after:pointer-events-none"
+        className="absolute z-0 h-2 w-2 bg-raised shadow-[0_0_0_1px_rgb(255_255_255/0.1)]"
         style={{
           [edge]: "-3.5px",
           left: arrowLeft,
@@ -52,7 +52,7 @@ export const TooltipArrow: FC<TooltipArrowProps> = ({
         }}
       />
       <div
-        className="absolute bg-card"
+        className="absolute bg-raised"
         style={{
           [edge]: 0,
           left: arrowLeft,

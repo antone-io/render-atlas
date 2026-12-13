@@ -4,6 +4,8 @@
  */
 export const LAUNCHER_RUN_HREF = "/";
 export const LAUNCHER_PAGES_HREF = "/pages/";
+/** Canevas du rapport servi (en direct pendant une capture). */
+export const LAUNCHER_CANVAS_HREF = "/canvas/";
 
 /** API du serveur `render-atlas ui` (contrat : src/server/launcher-types.ts). */
 export const LAUNCHER_API = {

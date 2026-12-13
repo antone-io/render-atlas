@@ -2,7 +2,10 @@
 
 import { useState, type FC } from "react";
 import { Keyboard } from "lucide-react";
+import { IconButton } from "@/components/ui/icon-button";
 import { Kbd } from "@/components/ui/kbd";
+import { cn } from "@/libs/cn";
+import { MENU_PANEL_CLASS } from "@/libs/menu";
 
 const SHORTCUTS: [string[], string][] = [
   [["Drag"], "Pan (also Space + drag, wheel)"],
@@ -16,7 +19,10 @@ const SHORTCUTS: [string[], string][] = [
   [["Esc"], "Clear selection"],
 ];
 
-/** Raccourcis du canevas, ouverts au survol ou au focus du bouton clavier. */
+/**
+ * Raccourcis du canevas, ouverts au survol, au focus ou au clic du bouton clavier.
+ * Pas de `Tooltip` partagé : il ignore le toucher, et le clic doit ouvrir la liste sur tablette.
+ */
 export const ShortcutsPopover: FC = () => {
   const [open, setOpen] = useState(false);
   return (
@@ -25,21 +31,23 @@ export const ShortcutsPopover: FC = () => {
       onMouseEnter={() => setOpen(true)}
       onMouseLeave={() => setOpen(false)}
     >
-      <button
-        type="button"
-        aria-label="Keyboard shortcuts"
+      <IconButton
+        size="sm"
+        icon={<Keyboard />}
+        label="Keyboard shortcuts"
+        showTooltip={false}
         aria-expanded={open}
         onFocus={() => setOpen(true)}
         onBlur={() => setOpen(false)}
         onClick={() => setOpen((o) => !o)}
-        className="inline-flex size-7 items-center justify-center rounded-md text-neutral-300 transition-colors hover:bg-white/10 hover:text-white"
-      >
-        <Keyboard className="size-3.5" />
-      </button>
+      />
       {open && (
         <div
           role="tooltip"
-          className="absolute bottom-full left-0 mb-2 flex flex-col gap-1.5 rounded-lg border border-white/10 bg-neutral-900 p-3 text-xs whitespace-nowrap text-neutral-300 shadow-2xl"
+          className={cn(
+            MENU_PANEL_CLASS,
+            "absolute bottom-full left-0 mb-2 gap-1.5 p-3 text-xs whitespace-nowrap text-fg-dim",
+          )}
         >
           {SHORTCUTS.map(([keys, label]) => (
             <div key={label} className="flex items-center gap-1">

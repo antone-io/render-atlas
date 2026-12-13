@@ -1,29 +1,53 @@
 "use client";
 
 import { useCallback, useMemo, useState, type FC } from "react";
+import { Camera, SearchX, TriangleAlert } from "lucide-react";
 import type { Summary } from "@core/report/types";
 import { CaptureMenuProvider } from "@/components/capture-menu/capture-menu-provider";
+import { PageContainer } from "@/components/layout/page-container";
+import { PageHeader } from "@/components/layout/page-header";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Spinner } from "@/components/ui/spinner";
+import { StatList } from "@/components/ui/stat-list";
+import { formatDate } from "@/libs/format";
 import { CaptureViewer } from "./components/capture-viewer";
-import { GalleryState } from "./components/gallery-state";
 import { GalleryToolbar } from "./components/gallery-toolbar";
 import { RouteGroup } from "./components/route-group";
 import { SkippedList } from "./components/skipped-list";
-import { SummaryHeader } from "./components/summary-header";
 import { useSummary } from "./hooks/use-summary";
-import { ALL, filterItems, groupItems, toItems, type Filters, type Item } from "./libs/items";
+import {
+  ALL,
+  filterItems,
+  formatDuration,
+  groupItems,
+  toItems,
+  type Filters,
+  type Item,
+} from "./libs/items";
+import { summaryStats } from "./libs/summary-stats";
 
 export const Gallery: FC = () => {
   const state = useSummary();
   return (
-    <main className="mx-auto max-w-[1600px] px-6 py-8">
-      {state.status === "loading" && <GalleryState kind="loading" />}
-      {state.status === "error" && <GalleryState kind="error" message={state.message} />}
+    <PageContainer>
+      {state.status === "loading" && (
+        <EmptyState icon={<Spinner />} title="Loading report…" size="lg" />
+      )}
+      {state.status === "error" && (
+        <EmptyState
+          tone="danger"
+          icon={<TriangleAlert />}
+          title="Could not load the report"
+          description={<span className="font-mono text-xs">{state.message}</span>}
+          size="lg"
+        />
+      )}
       {state.status === "ready" && (
         <CaptureMenuProvider>
           <GalleryContent summary={state.summary} />
         </CaptureMenuProvider>
       )}
-    </main>
+    </PageContainer>
   );
 };
 
@@ -31,7 +55,13 @@ type ContentProps = { summary: Summary };
 
 const GalleryContent: FC<ContentProps> = ({ summary }) => {
   const items = useMemo(() => toItems(summary.results), [summary]);
-  const [filters, setFilters] = useState<Filters>({ status: ALL, viewport: ALL, locale: ALL, query: "" });
+  const [filters, setFilters] = useState<Filters>({
+    status: ALL,
+    viewport: ALL,
+    locale: ALL,
+    persona: ALL,
+    query: "",
+  });
   const [openId, setOpenId] = useState<string | null>(null);
 
   const visible = useMemo(() => filterItems(items, filters), [items, filters]);
@@ -54,20 +84,41 @@ const GalleryContent: FC<ContentProps> = ({ summary }) => {
   const onOpen = useCallback((item: Item) => setOpenId(item.id), []);
 
   return (
-    <div className="space-y-6">
-      <SummaryHeader summary={summary} total={items.length} />
+    <>
+      <PageHeader
+        icon={<Camera />}
+        eyebrow="Render Atlas"
+        title={<span className="font-mono">{summary.baseUrl}</span>}
+        description={
+          <>
+            {formatDate(summary.startedAt)} <span className="text-neutral-700">·</span>{" "}
+            {formatDuration(summary.durationMs)}
+          </>
+        }
+        actions={<StatList items={summaryStats(summary, items.length)} />}
+      />
       <GalleryToolbar items={items} filters={filters} onChange={setFilters} />
       {visible.length === 0 ? (
-        <GalleryState kind="empty" />
+        <EmptyState
+          icon={<SearchX />}
+          title="No capture matches these filters"
+          description="Clear a filter to see more."
+        />
       ) : (
-        <div className="space-y-10">
-          {groupItems(visible).map(([group, list]) => (
-            <RouteGroup key={group} name={group} items={list} onOpen={onOpen} />
-          ))}
-        </div>
+        groupItems(visible).map(([group, list]) => (
+          <RouteGroup key={group} name={group} items={list} onOpen={onOpen} />
+        ))
       )}
       <SkippedList skipped={summary.skipped} />
-      {current && <CaptureViewer item={current} position={`${index + 1} / ${viewable.length}`} onPrev={onPrev} onNext={onNext} onClose={onClose} />}
-    </div>
+      {current && (
+        <CaptureViewer
+          item={current}
+          position={`${index + 1} / ${viewable.length}`}
+          onPrev={onPrev}
+          onNext={onNext}
+          onClose={onClose}
+        />
+      )}
+    </>
   );
 };

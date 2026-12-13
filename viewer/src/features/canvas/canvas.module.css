@@ -1,6 +1,7 @@
-/* Monde du canevas : fait main pour la vitesse (des milliers de nœuds sous une seule transformation). */
+/* Monde du canevas : fait main pour la vitesse (des milliers de nœuds sous une seule transformation).
+   Couleurs : jetons Coolify de globals.css (repli écrit au cas où Tailwind n'émet pas la variable). */
 .viewport {
-  background: #0b0b0c;
+  background: var(--color-app, #0a0a0a);
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
@@ -25,14 +26,14 @@
 }
 .section {
   position: absolute;
-  background: #141415;
-  border: calc(1px * var(--iz)) solid rgb(255 255 255 / 0.08);
+  background: var(--color-card, #121212);
+  border: calc(1px * var(--iz)) solid var(--color-hairline, rgb(255 255 255 / 0.08));
   border-radius: 24px;
 }
 .item {
   position: absolute;
-  background: #1c1c1f;
-  box-shadow: 0 0 0 calc(1px * var(--iz)) rgb(255 255 255 / 0.06);
+  background: var(--color-coolgray-100, oklch(20.9% 0 0));
+  box-shadow: 0 0 0 calc(1px * var(--iz)) var(--color-well-border, rgb(255 255 255 / 0.07));
 }
 .item img {
   display: block;
@@ -41,13 +42,16 @@
   pointer-events: none;
 }
 .item:hover {
-  box-shadow: 0 0 0 calc(1px * var(--iz)) rgb(125 211 252 / 0.7);
+  box-shadow: 0 0 0 calc(1px * var(--iz)) rgb(163 145 255 / 0.7);
 }
+/* Résultat de recherche : anneau clair, distinct de la sélection violette. */
 .item.hit {
-  box-shadow: 0 0 0 calc(2px * var(--iz)) #fbbf24;
+  box-shadow: 0 0 0 calc(2px * var(--iz)) var(--color-fg, oklch(96.12% 0 0));
 }
 .item.selected {
-  box-shadow: 0 0 0 calc(2px * var(--iz)) #38bdf8;
+  box-shadow:
+    0 0 0 calc(2px * var(--iz)) var(--color-brand-border, #8a4dff),
+    0 0 0 calc(5px * var(--iz)) rgb(138 77 255 / 0.3);
   z-index: 2;
 }
 .placeholder {
@@ -55,8 +59,8 @@
   inset: 0;
   display: grid;
   place-items: center;
-  border: 1px dashed rgb(255 255 255 / 0.18);
-  color: #a3a3a3;
+  border: 1px solid var(--color-hairline, rgb(255 255 255 / 0.08));
+  color: var(--color-fg-faint, oklch(65% 0 0));
   font-size: 11px;
   line-height: 1.2;
   text-align: center;
@@ -84,20 +88,20 @@
 .t {
   font-size: 15px;
   font-weight: 600;
-  color: #fafafa;
+  color: var(--color-fg, oklch(96.12% 0 0));
 }
 .h {
   font-size: 13px;
   font-weight: 600;
-  color: #d4d4d4;
+  color: var(--color-fg-dim, oklch(76.99% 0 0));
 }
 .r {
   font-size: 12px;
-  color: #d4d4d4;
+  color: var(--color-fg-dim, oklch(76.99% 0 0));
 }
 .s {
   font-size: 11px;
-  color: #a3a3a3;
+  color: var(--color-fg-faint, oklch(65% 0 0));
 }
 .zs .s,
 .zr .r,

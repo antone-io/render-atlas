@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 
-import { AtlasNav } from "@/components/atlas-nav";
+import { AppShell } from "@/components/layout/app-shell";
+import { AtlasNav } from "@/components/layout/atlas-nav";
 import "@/styles/globals.css";
 
 export const metadata: Metadata = {
@@ -17,8 +18,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <script src="atlas-data.js" />
       </head>
       <body>
-        <AtlasNav />
-        {children}
+        <AppShell header={<AtlasNav />}>{children}</AppShell>
       </body>
     </html>
   );

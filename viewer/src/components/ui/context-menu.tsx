@@ -1,7 +1,8 @@
 "use client";
 
 /**
- * Repris de RenderFlow : src/components/ui/feedback/context-menu.tsx (rendu inchangé).
+ * Repris de RenderFlow : src/components/ui/feedback/context-menu.tsx. Rendu de Coolify via `@/libs/menu`
+ * (panneau opaque `menu`, lignes de 28 px, coche violette à droite pour l'état choisi).
  * Adaptations : Échap écouté ici (RenderFlow passe par un registre `useEscapeClose`),
  * imports des copies locales (`Button`, `cn`, `menu`).
  */
@@ -63,13 +64,13 @@ interface ContextMenuProps {
 const TONE_CLASS: Record<MenuItemTone, string> = {
   danger: MENU_DANGER_CLASS,
   warning: "text-warning hover:text-warning",
-  primary: "text-primary hover:text-primary",
+  primary: "text-brand-light hover:text-brand-light",
 };
 
 // Panneau et ligne : modèle Coolify partagé avec `DropdownButton` (`@/libs/menu`).
 const PANEL_CLASS = cn(
   MENU_PANEL_CLASS,
-  "fixed z-9999 min-w-40 max-w-80 overflow-hidden animate-in fade-in duration-100 outline-none",
+  "fixed z-9999 min-w-40 max-w-80 overflow-hidden animate-fade-in outline-none",
 );
 
 // Dernier clic gauche (capture) : sert à reconnaître le bouton qui vient d'ouvrir le menu.
@@ -244,11 +245,11 @@ export default function ContextMenu({
             >
               <span className="flex items-center gap-2 min-w-0">
                 {item.icon && (
-                  <span className={cn("shrink-0", !tone && "text-muted")}>{item.icon}</span>
+                  <span className={cn("shrink-0", !tone && "text-fg-faint")}>{item.icon}</span>
                 )}
                 <span className="truncate">{item.label}</span>
               </span>
-              {item.selected && <Check className="w-3.5 h-3.5 text-primary shrink-0 ml-auto" />}
+              {item.selected && <Check className="ml-auto h-3.5 w-3.5 shrink-0 text-brand-light" />}
             </Button>
           </div>
         );

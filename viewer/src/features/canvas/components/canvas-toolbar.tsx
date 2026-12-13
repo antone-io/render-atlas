@@ -1,7 +1,10 @@
 import type { FC } from "react";
+import { Toolbar, ToolbarSpacer } from "@/components/layout/toolbar";
+import { SearchInput } from "@/components/ui/search-input";
 import { SegmentedFilter } from "@/components/ui/segmented-filter";
+import { formatDate } from "@/libs/format";
+import { pagesOf } from "../libs/filters";
 import type { CanvasLayout } from "../libs/layout";
-import { CanvasSearch } from "./canvas-search";
 
 type Props = {
   startedAt: string;
@@ -17,18 +20,7 @@ type Props = {
   onStep: (dir: number) => void;
 };
 
-function formatDate(iso: string): string {
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime())
-    ? iso
-    : date.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
-}
-
-/** Compte des pages d'un couple langue et écran (compteur des filtres). */
-function pagesOf(layouts: CanvasLayout[], locale: string, viewport: string): number {
-  return layouts.find((l) => l.locale === locale && l.viewport === viewport)?.sections.length ?? 0;
-}
-
+/** Barre du canevas : titre, compteur, filtres langue et écran, recherche. */
 export const CanvasToolbar: FC<Props> = ({
   startedAt,
   count,
@@ -42,9 +34,12 @@ export const CanvasToolbar: FC<Props> = ({
   hitsText,
   onStep,
 }) => (
-  <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-white/[0.06] bg-neutral-950 px-4 py-2.5">
-    <h1 className="text-[15px] font-semibold text-neutral-100">Canvas</h1>
-    <span className="text-xs whitespace-nowrap text-neutral-500 tabular-nums">
+  <Toolbar
+    label="Canvas filters"
+    className="shrink-0 gap-x-4 border-b border-chrome-border bg-app px-4 py-2.5 sm:px-6"
+  >
+    <h1 className="text-ui font-semibold text-fg">Canvas</h1>
+    <span className="text-2xs whitespace-nowrap text-fg-faint tabular-nums">
       {startedAt ? `${formatDate(startedAt)} · ` : ""}
       {count}
     </span>
@@ -72,8 +67,20 @@ export const CanvasToolbar: FC<Props> = ({
         }))}
       />
     )}
-    <div className="ml-auto">
-      <CanvasSearch value={query} onChange={onQuery} hitsText={hitsText} onStep={onStep} />
-    </div>
-  </div>
+    <ToolbarSpacer />
+    <SearchInput
+      value={query}
+      onChange={onQuery}
+      placeholder="Search captures"
+      clearOnEscape={false}
+      trailing={hitsText}
+      reserveTrailing
+      onKeyDown={(event) => {
+        // Entrée : résultat suivant, Maj+Entrée : précédent.
+        if (event.key !== "Enter") return;
+        event.preventDefault();
+        onStep(event.shiftKey ? -1 : 1);
+      }}
+    />
+  </Toolbar>
 );

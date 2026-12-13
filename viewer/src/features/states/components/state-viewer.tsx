@@ -3,7 +3,7 @@
 import { useEffect, useState, type FC } from "react";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { useCaptureMenu } from "@/components/capture-menu/capture-menu-context";
-import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import Modal from "@/components/ui/modal";
 import { ModalBody } from "@/components/ui/modal-body";
 import { imageUrl } from "../libs/image-url";
@@ -47,23 +47,19 @@ export const StateViewer: FC<Props> = ({ shot, position, scale, onPrev, onNext, 
       title={shot.title}
       headerActions={
         <div className="flex items-center gap-1">
-          <span className="mr-1 text-xs text-tertiary tabular-nums">{position}</span>
-          <Button
-            iconOnly
+          <span className="mr-1 text-xs text-fg-faint tabular-nums">{position}</span>
+          <IconButton
             variant="subtle"
             size="sm"
-            radius="md"
             icon={<ArrowLeft />}
-            tooltip="Previous (←)"
+            label="Previous (←)"
             onClick={onPrev}
           />
-          <Button
-            iconOnly
+          <IconButton
             variant="subtle"
             size="sm"
-            radius="md"
             icon={<ArrowRight />}
-            tooltip="Next (→)"
+            label="Next (→)"
             onClick={onNext}
           />
         </div>

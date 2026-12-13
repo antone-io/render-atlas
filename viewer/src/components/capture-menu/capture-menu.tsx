@@ -70,10 +70,10 @@ export const CaptureMenu: FC<Props> = ({ at, onClose }) => {
       {done && (
         <div
           role="status"
-          className="pointer-events-none fixed z-9999 flex min-h-6 items-center gap-2 rounded-[0.625rem] border border-white/10 bg-elevated px-3 py-1 text-xs leading-4 text-default shadow-md"
+          className="pointer-events-none fixed z-9999 flex min-h-7 items-center gap-2 rounded-menu border border-menu-border bg-menu px-3 py-1 text-ui text-fg shadow-dropdown"
           style={{ left: done.x, top: done.y }}
         >
-          <Check className={`${ICON} text-primary`} />
+          <Check className={`${ICON} text-brand-light`} />
           {done.text}
         </div>
       )}

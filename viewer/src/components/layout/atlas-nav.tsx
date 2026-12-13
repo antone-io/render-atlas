@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Aperture,
   Clapperboard,
   Frame,
   LayoutGrid,
@@ -10,8 +11,11 @@ import {
 } from "lucide-react";
 import { useEffect, useState, type FC } from "react";
 
+import { StatusBadge } from "@/components/ui/status-badge";
+
 import { fetchLauncherInfo } from "@/features/launcher/libs/api";
 import { LAUNCHER_PAGES_HREF, LAUNCHER_RUN_HREF } from "@/features/launcher/libs/routes";
+import { cn } from "@/libs/cn";
 import { embeddedData, isLive, LIVE_EVENT, viewHref, type ReportView } from "@/libs/report-source";
 
 /** Vue de la nav : les vues du rapport, plus le lanceur (`run`, mode ui seulement). */
@@ -50,13 +54,39 @@ function viewHrefs(ui: boolean): Record<ReportView, string> {
   };
 }
 
-const tabClass = (active: boolean) =>
-  // Même rendu que HeaderNavLink de RenderFlow (src/components/ui/navigation/header-nav-link.tsx).
-  `flex items-center gap-2 rounded-lg px-3 py-2 text-sm transition-all ${
-    active
-      ? "bg-white/4 text-white shadow-btn-neutral"
-      : "text-white/70 hover:bg-white/5 hover:text-white"
-  }`;
+/**
+ * Lien de vue (« Sidebar navigation » de Coolify, mis à plat dans la barre du haut) : la ligne ne
+ * se remplit jamais, l'icône est dans une tuile de 30 px à tranche, violette quand la vue est active.
+ */
+const NavLink: FC<{ href: string; active: boolean; icon: LucideIcon; label: string }> = ({
+  href,
+  active,
+  icon: Icon,
+  label,
+}) => (
+  <a
+    href={href}
+    aria-current={active ? "page" : undefined}
+    className={cn(
+      "group flex h-9 shrink-0 items-center gap-2 rounded-lg pr-2.5 pl-1 text-ui font-medium outline-none",
+      "transition-colors duration-[120ms] focus-visible:shadow-focus-ring",
+      active ? "text-fg" : "text-fg-dim hover:text-fg",
+    )}
+  >
+    <span
+      className={cn(
+        "box-content flex size-4 items-center justify-center rounded-lg border p-1.5",
+        "transition-[transform,box-shadow,border-color,background-color] duration-[80ms] ease-out",
+        active
+          ? "border-brand-border bg-linear-to-b from-brand-hover to-brand-press text-white shadow-depth-brand"
+          : "border-white/7 bg-white/3 text-neutral-400 shadow-depth group-hover:-translate-y-px group-hover:shadow-depth-hover group-active:translate-y-0.5 group-active:shadow-none",
+      )}
+    >
+      <Icon className="size-4" strokeWidth={1.75} aria-hidden />
+    </span>
+    <span className="max-sm:sr-only">{label}</span>
+  </a>
+);
 
 /**
  * Onglets des vues. Liens simples (pas next/link) : en file://, le routeur de Next ne peut pas
@@ -100,30 +130,47 @@ export const AtlasNav: FC = () => {
       cancelled = true;
     };
   }, []);
+  // Barre sans bord au repos ; trait fin, flou et ombre douce une fois la page défilée (Coolify).
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    const update = () => setScrolled(window.scrollY > 0);
+    update();
+    window.addEventListener("scroll", update, { passive: true });
+    return () => window.removeEventListener("scroll", update);
+  }, []);
   return (
-    <nav className="sticky top-0 z-20 border-b border-white/10 bg-neutral-950/90 backdrop-blur">
-      <div className="mx-auto flex h-14 max-w-[1600px] items-center gap-1 px-6 text-sm">
-        <span className="mr-4 font-medium text-neutral-200">Render Atlas</span>
-        {ui && (
-          <a href={LAUNCHER_RUN_HREF} className={tabClass(view === "run")}>
-            <Play className="h-4 w-4" />
-            <span>Run</span>
-          </a>
-        )}
+    <header
+      className={cn(
+        "sticky top-0 z-30 h-(--header-height) shrink-0 border-b transition-[background-color,border-color,box-shadow] duration-150",
+        scrolled
+          ? "border-chrome-border bg-app/85 shadow-[0_4px_16px_rgb(0_0_0/0.35)] backdrop-blur-md"
+          : "border-transparent bg-app",
+      )}
+    >
+      <nav aria-label="Views" className="flex h-full items-center gap-1 px-4 sm:px-6">
+        <span className="mr-4 flex shrink-0 items-center gap-2 text-[15px] font-semibold tracking-tight text-fg">
+          <span className="flex size-5 items-center justify-center rounded-md bg-linear-to-b from-brand-hover to-brand-press text-white">
+            <Aperture className="size-3" strokeWidth={2.25} aria-hidden />
+          </span>
+          Render Atlas
+        </span>
+        {ui && <NavLink href={LAUNCHER_RUN_HREF} active={view === "run"} icon={Play} label="Run" />}
         {hrefs &&
           TABS.filter((t) => available[t.file]).map((tab) => (
-            <a key={tab.view} href={hrefs[tab.view]} className={tabClass(view === tab.view)}>
-              <tab.icon className="h-4 w-4" />
-              <span>{tab.label}</span>
-            </a>
+            <NavLink
+              key={tab.view}
+              href={hrefs[tab.view]}
+              active={view === tab.view}
+              icon={tab.icon}
+              label={tab.label}
+            />
           ))}
         {live && (
-          <span className="ml-auto flex items-center gap-2 text-xs text-white/70">
-            <span className="h-2 w-2 animate-pulse rounded-full bg-red-500" />
+          <StatusBadge tone="danger" pulse className="ml-auto shrink-0 text-xs text-fg-dim">
             Live capture
-          </span>
+          </StatusBadge>
         )}
-      </div>
-    </nav>
+      </nav>
+    </header>
   );
 };

@@ -22,16 +22,16 @@ export const StateCell: FC<Props> = ({ state, shot, frame, scale, context, title
   const onContextMenu = useCaptureMenu(context, title);
   const [loaded, setLoaded] = useState<{ width: number; height: number } | null>(null);
   const label = (
-    <span className="text-[11px] text-neutral-500">
+    <span className="text-2xs text-fg-faint">
       {STATE_LABELS[state]}
-      {shot.note && shot.file ? <span className="text-amber-200/70"> · {shot.note}</span> : null}
+      {shot.note && shot.file ? <span className="text-warning"> · {shot.note}</span> : null}
     </span>
   );
   if (!shot.file) {
     return (
       <div className="flex flex-col items-start gap-1">
         {label}
-        <div className="max-w-40 rounded-md border border-dashed border-white/10 px-2.5 py-2 text-[11px] text-neutral-500">
+        <div className="max-w-40 rounded-md border border-hairline bg-white/4 px-2.5 py-2 text-2xs text-fg-faint">
           {shot.same ? "No visual change" : shot.note || "Not captured"}
         </div>
       </div>
@@ -49,7 +49,7 @@ export const StateCell: FC<Props> = ({ state, shot, frame, scale, context, title
         onContextMenu={onContextMenu}
         aria-label={`${STATE_LABELS[state]}: enlarge`}
         style={frame ? { minWidth: frame.width + 10, minHeight: frame.height + 10 } : undefined}
-        className="grid cursor-zoom-in place-items-center rounded-md border border-white/[0.08] bg-[repeating-conic-gradient(#ffffff08_0%_25%,transparent_0%_50%)] bg-[length:16px_16px] p-1 transition-colors hover:border-white/25"
+        className="grid cursor-zoom-in place-items-center rounded-md border border-hairline bg-[repeating-conic-gradient(#ffffff08_0%_25%,transparent_0%_50%)] bg-size-[16px_16px] p-1 outline-none transition-colors duration-[120ms] ease-out hover:border-white/25 focus-visible:shadow-focus-ring"
       >
         {/* <img> et non next/image : fichier servi au runtime par `render-atlas view`. */}
         <img

@@ -1,6 +1,7 @@
 "use client";
 
-// Repris de RenderFlow : src/components/ui/feedback/tooltip-bubble.tsx (import de la copie locale).
+// Repris de RenderFlow : src/components/ui/feedback/tooltip-bubble.tsx, restylé façon Coolify
+// (`auth-tooltip`) : surface `raised` opaque, bord blanc 10 %, arrondi 8 px.
 
 import type { FC, ReactNode } from "react";
 
@@ -24,11 +25,16 @@ export const TooltipBubble: FC<TooltipBubbleProps> = ({
 }) => (
   <>
     {/* z-0 : background complet (shadow + gradient) — couvre le body ET la flèche */}
-    <div className="absolute inset-0 rounded-md bg-card shadow-btn-neutral z-0 after:absolute after:inset-0 after:content-[''] after:bg-linear-to-b after:from-white/6 after:to-transparent after:pointer-events-none" />
+    <div className="absolute inset-0 z-0 rounded-lg bg-raised shadow-[0_0_0_1px_rgb(255_255_255/0.1),var(--shadow-dropdown)]" />
     {/* z-0 : flèche — même UI que le background */}
-    <TooltipArrow isRight={isRight} below={below} arrowLeft={arrowLeft} arrowTransform={arrowTransform} />
+    <TooltipArrow
+      isRight={isRight}
+      below={below}
+      arrowLeft={arrowLeft}
+      arrowTransform={arrowTransform}
+    />
     {/* z-10 : contenu — juste bg-card pour clipping */}
-    <div className="relative z-10 overflow-hidden inline-flex px-2.5 py-1.5 rounded-md bg-card text-xs text-default whitespace-nowrap after:absolute after:inset-0 after:content-[''] after:bg-linear-to-b after:from-white/6 after:to-transparent after:pointer-events-none">
+    <div className="relative z-10 inline-flex overflow-hidden rounded-lg bg-raised px-2.5 py-1.5 text-xs font-medium whitespace-nowrap text-fg">
       {children}
     </div>
   </>

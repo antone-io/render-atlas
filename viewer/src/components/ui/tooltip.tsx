@@ -68,15 +68,11 @@ export function computeTopPosition({
   if (tooltipLeft < padding) left += padding - tooltipLeft;
 
   const tooltipRight = left + tooltipWidth / 2;
-  if (tooltipRight > viewportWidth - padding)
-    left -= tooltipRight - (viewportWidth - padding);
+  if (tooltipRight > viewportWidth - padding) left -= tooltipRight - (viewportWidth - padding);
 
   // Arrow should point to trigger center; compute its offset from tooltip body left edge
   const tooltipBodyLeft = left - tooltipWidth / 2;
-  const arrowOffsetPx = Math.max(
-    4,
-    Math.min(tooltipWidth - 4, triggerCenterX - tooltipBodyLeft),
-  );
+  const arrowOffsetPx = Math.max(4, Math.min(tooltipWidth - 4, triggerCenterX - tooltipBodyLeft));
 
   // Pas de place au-dessus (bouton collé au haut de l'écran) : bulle sous le déclencheur
   const below = triggerRect.top - 12 - tooltipHeight < padding;
@@ -142,9 +138,7 @@ export default function Tooltip({
   const isRight = side === "right";
   const arrowLeft = arrowOffsetPx !== null ? `${arrowOffsetPx}px` : "50%";
   const arrowTranslateX =
-    arrowOffsetPx !== null
-      ? "translateX(-50%) rotate(45deg)"
-      : "translateX(-50%) rotate(45deg)";
+    arrowOffsetPx !== null ? "translateX(-50%) rotate(45deg)" : "translateX(-50%) rotate(45deg)";
 
   return (
     <>
@@ -191,7 +185,7 @@ export default function Tooltip({
             }
           >
             {panel ? (
-              <div className={cn(MENU_PANEL_CLASS, "text-xs text-default")}>{content}</div>
+              <div className={cn(MENU_PANEL_CLASS, "text-xs text-fg")}>{content}</div>
             ) : (
               <TooltipBubble
                 isRight={isRight}

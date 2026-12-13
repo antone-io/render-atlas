@@ -1,7 +1,6 @@
 // Imports relatifs seulement : testé par Vitest depuis la racine du dépôt (sans alias).
 import type { RunState, RunStatus } from "../../../../../src/server/launcher-types.ts";
-
-export type Tone = "success" | "info" | "warning" | "neutral" | "danger";
+import type { BadgeTone } from "../../../components/ui/types.ts";
 
 /** Log suivi par la page : lignes reçues et numéro de la prochaine ligne à demander (`since`). */
 export type RunLog = { runId: number; lines: string[]; next: number };
@@ -30,7 +29,7 @@ export const STATE_LABEL: Record<RunState, string> = {
   stopped: "Stopped",
 };
 
-export const STATE_TONE: Record<RunState, Tone> = {
+export const STATE_TONE: Record<RunState, BadgeTone> = {
   running: "info",
   done: "success",
   failed: "danger",

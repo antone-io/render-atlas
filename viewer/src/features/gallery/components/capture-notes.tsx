@@ -1,15 +1,18 @@
 import type { FC } from "react";
-import type { Item } from "../libs/items";
+import { captureNotes, type Item } from "../libs/items";
 
 type Props = { item: Item };
 
 export const CaptureNotes: FC<Props> = ({ item }) => {
-  const notes = [...(item.warnings ?? []), ...(item.error ? [item.error] : [])];
+  const notes = captureNotes(item);
   if (!notes.length) return null;
   return (
-    <ul className="space-y-1 text-xs">
+    <ul className="space-y-1 text-2xs">
       {notes.map((note, i) => (
-        <li key={i} className={`break-words ${note === item.error ? "text-rose-300/90" : "text-amber-200/80"}`}>
+        <li
+          key={i}
+          className={`break-words ${note === item.error ? "text-error" : "text-warning"}`}
+        >
           {note}
         </li>
       ))}

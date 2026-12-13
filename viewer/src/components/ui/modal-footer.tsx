@@ -26,7 +26,7 @@ export const ModalFooter: FC<ModalFooterProps> = ({ className, children }) => {
       data-slot="modal-footer"
       className={cn(
         "flex shrink-0 flex-wrap items-center justify-end gap-2",
-        variant === "form" ? "px-4 py-3" : "border-t border-default pt-4",
+        variant === "form" ? "px-4 py-3" : "border-t border-divider pt-4",
         className,
       )}
     >

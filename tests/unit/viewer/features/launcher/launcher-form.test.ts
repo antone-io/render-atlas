@@ -2,9 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import type { LauncherInfo } from "../../../../../src/server/launcher-types.js";
 import {
+  defaultPersonas,
   defaultViewports,
   formError,
   initialForm,
+  onlyValue,
+  parseScale,
+  SCALE_OPTIONS,
   toggleValue,
   toRunRequest,
 } from "../../../../../viewer/src/features/launcher/libs/form.js";
@@ -25,6 +29,7 @@ describe("initialForm", () => {
   it("prend la première langue, desktop et les défauts du serveur", () => {
     expect(initialForm(info())).toEqual({
       only: "",
+      children: true,
       locales: ["fr"],
       viewports: ["desktop"],
       workers: "4",
@@ -33,11 +38,33 @@ describe("initialForm", () => {
       statesMax: "40",
       statesTime: "120",
       scenarios: false,
+      personas: [],
     });
+  });
+
+  it("prend la première persona, ou aucune", () => {
+    const personas = [
+      { id: "admin", label: "admin" },
+      { id: "free", label: "Free" },
+    ];
+    expect(initialForm(info({ personas })).personas).toEqual(["admin"]);
+    expect(defaultPersonas(info())).toEqual([]);
   });
 
   it("prend le premier écran sans desktop", () => {
     expect(defaultViewports(info({ viewports: ["phone", "tablet"] }))).toEqual(["phone"]);
+  });
+});
+
+describe("parseScale", () => {
+  it("relit la valeur d'un segment", () => {
+    expect(SCALE_OPTIONS.map((o) => parseScale(o.value))).toEqual([1, 2, 3]);
+    expect(SCALE_OPTIONS.map((o) => o.label)).toEqual(["1x", "2x", "3x"]);
+  });
+
+  it("retombe sur 2 pour une valeur inconnue", () => {
+    expect(parseScale("4")).toBe(2);
+    expect(parseScale("")).toBe(2);
   });
 });
 
@@ -113,5 +140,45 @@ describe("toRunRequest", () => {
   it("ignore scenarios si la config n'en a pas", () => {
     const form = { ...initialForm(info()), scenarios: true };
     expect(toRunRequest(form, info({ scenarios: false }))).not.toHaveProperty("scenarios");
+  });
+});
+
+describe("onlyValue", () => {
+  it("keeps the filter as typed with child pages (default)", () => {
+    expect(onlyValue({ only: " /parametres ", children: true })).toBe("/parametres");
+  });
+
+  it("adds a final $ to each path or URL without child pages, never to a text filter", () => {
+    expect(
+      onlyValue({ only: "http://app.localhost/a/b/, /about, /team$, projects", children: false }),
+    ).toBe("http://app.localhost/a/b/$,/about$,/team$,projects");
+    expect(onlyValue({ only: "", children: false })).toBe("");
+  });
+
+  it("is what toRunRequest sends", () => {
+    const form = { ...initialForm(info()), only: "/parametres", children: false };
+    expect(toRunRequest(form, info()).only).toBe("/parametres$");
+  });
+});
+
+describe("personas du formulaire", () => {
+  const withPersonas = info({
+    personas: [
+      { id: "admin", label: "admin" },
+      { id: "agence", label: "Agence" },
+    ],
+  });
+
+  it("exige au moins une persona si la config en a", () => {
+    const form = initialForm(withPersonas);
+    expect(formError(form, withPersonas)).toBeNull();
+    expect(formError({ ...form, personas: [] }, withPersonas)).toMatch(/account/);
+    expect(formError({ ...initialForm(info()) }, info())).toBeNull();
+  });
+
+  it("envoie les personas choisies, rien sans persona", () => {
+    const form = { ...initialForm(withPersonas), personas: ["admin", "agence"] };
+    expect(toRunRequest(form, withPersonas).personas).toEqual(["admin", "agence"]);
+    expect(toRunRequest(initialForm(info()), info())).not.toHaveProperty("personas");
   });
 });

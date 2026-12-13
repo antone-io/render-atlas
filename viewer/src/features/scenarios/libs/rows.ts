@@ -1,11 +1,9 @@
 import { reportUrl } from "@/libs/report-source";
 import type { ScenarioRecord } from "@core/report/scenarios-types";
 import { scenarioContext, type CaptureContext } from "@/libs/capture-context";
-import { matchesStatus } from "./step-errors";
 
 /** Largeur maximale d'une capture dans une ligne (px CSS). */
 export const SHOT_MAX_WIDTH = 410;
-export const ALL = "all";
 
 export type ShotSize = { width: number; height: number; shownWidth: number; shownHeight: number };
 export type Shot = {
@@ -21,13 +19,6 @@ export type Row = Omit<ScenarioRecord, "status"> & {
   shots: Shot[];
   /** Cadre commun des captures de la ligne : taille de la plus grande affichée. */
   frame: { width: number; height: number } | null;
-};
-export type Filters = {
-  page: string;
-  status: string;
-  viewport: string;
-  locale: string;
-  query: string;
 };
 
 /** Taille affichée : `max` px de large au plus, proportions gardées. */
@@ -51,6 +42,7 @@ export function toRows(scenarios: ScenarioRecord[]): Row[] {
     .sort(
       (a, b) =>
         a.routeKey.localeCompare(b.routeKey) ||
+        (a.persona ?? "").localeCompare(b.persona ?? "") ||
         a.viewport.localeCompare(b.viewport) ||
         a.locale.localeCompare(b.locale),
     )
@@ -79,35 +71,6 @@ export function toRows(scenarios: ScenarioRecord[]): Row[] {
           : null,
       };
     });
-}
-
-/** `skip` ignore un filtre : les compteurs d'un groupe reflètent les autres filtres actifs. */
-export function filterRows(rows: Row[], filters: Filters, skip?: keyof Filters): Row[] {
-  const query = filters.query.trim().toLowerCase();
-  return rows.filter(
-    (r) =>
-      (skip === "page" || filters.page === ALL || r.routeKey === filters.page) &&
-      (skip === "status" || matchesStatus(r, filters.status, ALL)) &&
-      (skip === "viewport" || filters.viewport === ALL || r.viewport === filters.viewport) &&
-      (skip === "locale" || filters.locale === ALL || r.locale === filters.locale) &&
-      (!query || `${r.name} ${r.title} ${r.routeKey}`.toLowerCase().includes(query)),
-  );
-}
-
-export function groupRows(rows: Row[]): [string, Row[]][] {
-  const groups = new Map<string, Row[]>();
-  for (const row of rows) groups.set(row.routeKey, [...(groups.get(row.routeKey) ?? []), row]);
-  return [...groups];
-}
-
-export function uniqueValues(rows: Row[], key: "viewport" | "locale" | "routeKey"): string[] {
-  return [...new Set(rows.map((r) => r[key]))].sort();
-}
-
-export function countBy(rows: Row[], key: (row: Row) => string): Map<string, number> {
-  const counts = new Map<string, number>();
-  for (const row of rows) counts.set(key(row), (counts.get(key(row)) ?? 0) + 1);
-  return counts;
 }
 
 export function imageUrl(file: string): string {

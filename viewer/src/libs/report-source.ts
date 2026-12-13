@@ -20,9 +20,19 @@ export const LIVE_EVENT = "atlas-data";
 const LIVE_MS = 1000;
 let liveTimer: number | null = null;
 
-/** Capture en cours : la CLI réécrit `atlas-data.js` avec `__live` jusqu'à la fin du run. */
+// Mode servi (`render-atlas ui`) : capture en cours signalée par l'en-tête `x-atlas-live`.
+let servedLive = false;
+
+/** Capture en cours : `atlas-data.js` avec `__live`, ou en-tête `x-atlas-live` du serveur. */
 export function isLive(): boolean {
-  return embeddedData()?.__live === true;
+  return embeddedData()?.__live === true || servedLive;
+}
+
+/** Note l'état live lu dans une réponse du serveur ; prévient la barre (badge) s'il change. */
+export function setServedLive(live: boolean): void {
+  if (live === servedLive) return;
+  servedLive = live;
+  window.dispatchEvent(new Event(LIVE_EVENT));
 }
 
 /**

@@ -9,19 +9,22 @@ import type { KeyboardEvent, MouseEvent } from "react";
 export type MenuItemTone = "danger" | "warning" | "primary";
 
 /** Rendu unique d'une action destructive : texte rouge clair, fond rouge au survol. */
-export const MENU_DANGER_CLASS = "text-danger-light hover:bg-danger/20 hover:text-danger-light";
+export const MENU_DANGER_CLASS = "text-error hover:bg-error/15 hover:text-error";
 
-// Modèle Coolify (`listbox-panel`, `listbox-option`), palette RenderFlow.
+// Modèle Coolify (DESIGN.md P4, « Menus, listboxes, and popovers ») : panneau opaque.
 
-/** Panneau de menu : marge 4 px, arrondi 10 px, trait blanc 10 %, ombre légère, 1 px entre les lignes. */
-export const MENU_PANEL_CLASS =
-  "bg-elevated rounded-[0.625rem] border border-white/10 shadow-md p-1 flex flex-col gap-px";
+/** Surface flottante opaque (menu, popover, panneau du canevas) : arrondi 10 px, bord `menu-border`, ombre `dropdown`. */
+export const FLOATING_PANEL_CLASS =
+  "bg-menu rounded-menu border border-menu-border shadow-dropdown";
 
-/** Gabarit d'une ligne `Button variant="menu" size="auto"` : 24 px au moins, texte 12 px. */
-export const MENU_ITEM_CLASS = "min-h-6 px-3 py-1 gap-2 text-xs leading-4 font-normal";
+/** Panneau de menu : la surface flottante, marge 4 px, 1 px entre les lignes. */
+export const MENU_PANEL_CLASS = `${FLOATING_PANEL_CLASS} p-1 flex flex-col gap-px`;
 
-/** Séparateur : trait blanc 7 %, 4 px au-dessus et au-dessous, dans la marge du panneau. */
-export const MENU_SEPARATOR_CLASS = "my-1 h-px shrink-0 bg-white/7";
+/** Gabarit d'une ligne `Button variant="menu" size="auto"` : 28 px au moins, arrondi 6 px, texte 13 px. */
+export const MENU_ITEM_CLASS = "min-h-7 rounded-md px-2 py-1 gap-2 text-ui font-normal";
+
+/** Séparateur : trait `divider`, 4 px au-dessus et au-dessous, dans la marge du panneau. */
+export const MENU_SEPARATOR_CLASS = "my-1 h-px shrink-0 bg-divider";
 
 /** Items atteignables au clavier : rôle de menu et non désactivés. */
 const ITEM_SELECTOR = ['[role="menuitem"]', '[role="menuitemcheckbox"]', '[role="menuitemradio"]']

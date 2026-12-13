@@ -1,6 +1,6 @@
 "use client";
 
-// Repris de RenderFlow : src/components/ui/display/modal-header.tsx (classes inchangées).
+// Repris de RenderFlow : src/components/ui/display/modal-header.tsx, couleurs de Coolify (titre 13 px `fg-dim`).
 // Adaptations : libellé « Close » en dur (pas de next-intl), imports des copies locales.
 
 import { DialogTitle } from "@headlessui/react";
@@ -39,14 +39,14 @@ export const ModalHeader: FC<ModalHeaderProps> = ({
   if (variant === "form") {
     return (
       <div className="flex shrink-0 items-center justify-between gap-4 px-2 pt-1 pb-2.5">
-        <DialogTitle className="min-w-0 flex-1 truncate py-0.5 text-[13px] leading-5 font-semibold text-muted">
+        <DialogTitle className="min-w-0 flex-1 truncate py-0.5 text-ui font-semibold text-fg-dim">
           {title}
         </DialogTitle>
         <div className="flex shrink-0 items-center gap-2">
           {actions}
           {actions && showCloseButton && (
             <span
-              className="h-4 w-px bg-white/8"
+              className="h-4 w-px bg-divider"
               aria-hidden="true"
               data-slot="modal-header-divider"
             />
@@ -68,8 +68,8 @@ export const ModalHeader: FC<ModalHeaderProps> = ({
   }
 
   return (
-    <div className="flex items-center justify-between p-4 border-b border-default">
-      <DialogTitle className="flex items-center gap-2 text-base font-medium text-default">
+    <div className="flex items-center justify-between border-b border-divider p-4">
+      <DialogTitle className="flex items-center gap-2 text-sm font-semibold text-fg">
         {icon && (
           <Tag iconOnly className={iconClassName}>
             {icon}

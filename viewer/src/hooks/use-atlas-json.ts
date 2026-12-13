@@ -2,7 +2,10 @@
 
 import { useEffect, useState } from "react";
 
-import { embeddedData, LIVE_EVENT, startLiveReload } from "@/libs/report-source";
+import { embeddedData, LIVE_EVENT, setServedLive, startLiveReload } from "@/libs/report-source";
+
+/** Relecture en mode servi pendant une capture (`render-atlas ui`). */
+const SERVED_LIVE_MS = 1000;
 
 export type AtlasJsonState<T> =
   | { status: "loading" }
@@ -12,7 +15,8 @@ export type AtlasJsonState<T> =
 
 /**
  * Lit un JSON du rapport : embarqué (`atlas-data.js`, relu pendant la capture), sinon
- * `/atlas/<file>` (dev). Absent : `missing`.
+ * `/atlas/<file>` (`ui`, dev), relu chaque seconde tant que le serveur répond `x-atlas-live`.
+ * Absent : `missing` (`summary.json` pendant une capture : `loading`, il va arriver).
  */
 export function useAtlasJson<T>(file: string): AtlasJsonState<T> {
   const [state, setState] = useState<AtlasJsonState<T>>({ status: "loading" });
@@ -34,17 +38,43 @@ export function useAtlasJson<T>(file: string): AtlasJsonState<T> {
     }
     const controller = new AbortController();
     const url = `/atlas/${file}`;
-    fetch(url, { cache: "no-store", signal: controller.signal })
-      .then(async (res) => {
-        if (res.status === 404) return setState({ status: "missing" });
-        if (!res.ok) throw new Error(`${url} answered HTTP ${res.status}`);
-        setState({ status: "ready", data: (await res.json()) as T });
-      })
-      .catch((error: unknown) => {
-        if (controller.signal.aborted) return;
-        setState({ status: "error", message: error instanceof Error ? error.message : String(error) });
-      });
-    return () => controller.abort();
+    let timer: number | null = null;
+    let last: string | null = null;
+    const load = () => {
+      fetch(url, { cache: "no-store", signal: controller.signal })
+        .then(async (res) => {
+          const live = res.headers.get("x-atlas-live") === "1";
+          setServedLive(live);
+          if (live) timer = window.setTimeout(load, SERVED_LIVE_MS);
+          if (res.status === 404) {
+            if (last === "") return;
+            last = "";
+            // Capture en cours : summary.json arrive avec les premières pages. Les autres JSON
+            // (states, scenarios) manquent pour de bon quand leur option n'est pas lancée.
+            return setState(
+              live && file === "summary.json" ? { status: "loading" } : { status: "missing" },
+            );
+          }
+          if (!res.ok) throw new Error(`${url} answered HTTP ${res.status}`);
+          // Contenu identique : pas de nouveau rendu (une relecture par seconde).
+          const text = await res.text();
+          if (text === last) return;
+          last = text;
+          setState({ status: "ready", data: JSON.parse(text) as T });
+        })
+        .catch((error: unknown) => {
+          if (controller.signal.aborted) return;
+          setState({
+            status: "error",
+            message: error instanceof Error ? error.message : String(error),
+          });
+        });
+    };
+    load();
+    return () => {
+      controller.abort();
+      if (timer !== null) window.clearTimeout(timer);
+    };
   }, [file]);
   return state;
 }

@@ -9,7 +9,7 @@ export const ScenarioShot: FC<Props> = ({ shot, frame, onOpen }) => {
   const onContextMenu = useCaptureMenu(shot.context, `${shot.context.scenario} · ${shot.name}`);
   return (
     <figure className="flex max-w-full min-w-0 flex-col items-start gap-1">
-      <figcaption className="font-mono text-[11px] text-neutral-500">{shot.name}</figcaption>
+      <figcaption className="font-mono text-2xs text-fg-faint">{shot.name}</figcaption>
       <button
         type="button"
         onClick={onOpen}
@@ -25,7 +25,7 @@ export const ScenarioShot: FC<Props> = ({ shot, frame, onOpen }) => {
               } as CSSProperties)
             : undefined
         }
-        className="grid max-w-full cursor-zoom-in place-items-center rounded-md border border-white/[0.07] bg-neutral-900 p-1 transition-colors hover:border-white/20 md:min-h-(--frame-h)"
+        className="grid max-w-full cursor-zoom-in place-items-center rounded-lg border border-hairline bg-card-frame p-1 outline-none transition-colors duration-[120ms] ease-out hover:border-white/14 focus-visible:shadow-focus-ring md:min-h-(--frame-h)"
       >
         {/* <img> et non next/image : fichier servi au runtime par `render-atlas view`. */}
         <img

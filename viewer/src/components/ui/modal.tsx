@@ -1,6 +1,7 @@
 "use client";
 
-// Repris de RenderFlow : src/components/ui/display/modal.tsx (rendu inchangé).
+// Repris de RenderFlow : src/components/ui/display/modal.tsx, restylé façon Coolify (P4 « Modals ») :
+// anatomie de carte (boîte, ligne de titre, puits), ombre `modal`, bord fin seul.
 // Adaptation : import de cn. Échap : géré par le Dialog de Headless UI (onClose), comme dans RenderFlow.
 
 import { Dialog, DialogPanel } from "@headlessui/react";
@@ -27,7 +28,7 @@ interface ModalProps {
   overflow?: "hidden" | "visible";
   /**
    * `default` : panneau historique (en-tête `p-4`, contenu libre).
-   * `form` : modèle Coolify, cadre `settings-frame` + petit titre + puits
+   * `form` : modèle Coolify, cadre `card-frame` + petit titre + puits
    * `ModalBody` (champs en variante `settings`). `background` est ignoré.
    */
   variant?: "default" | "form";
@@ -85,8 +86,7 @@ function renderContent({
     <ModalFooter className={isForm ? undefined : "mx-4 mb-4"}>{footer}</ModalFooter>
   ) : null;
   // `form` : puits puis pied sous le puits, dans le cadre (modèle Coolify).
-  const body =
-    isForm && !customBody ? <ModalBody scroll={scroll}>{children}</ModalBody> : children;
+  const body = isForm && !customBody ? <ModalBody scroll={scroll}>{children}</ModalBody> : children;
   const content = (
     <>
       {body}
@@ -125,13 +125,12 @@ function panelClassName({
   className,
 }: PanelClassOptions) {
   return cn(
-    "w-full rounded-xl border border-default",
-    isForm
-      ? "flex flex-col bg-settings-frame p-1.5 shadow-2xl duration-200 ease-out data-closed:scale-95 data-closed:opacity-0"
-      : "shadow-2xl",
+    "w-full rounded-xl border border-hairline shadow-modal",
+    isForm &&
+      "flex flex-col bg-card-frame p-1.5 duration-200 ease-out data-closed:scale-95 data-closed:opacity-0",
     isForm && scroll && "max-h-full",
     maxWidthMap[maxWidth],
-    !isForm && (background === "card" ? "bg-card" : "bg-elevated"),
+    !isForm && (background === "card" ? "bg-card" : "bg-menu"),
     overflow === "hidden" && "overflow-hidden",
     className,
   );
@@ -174,7 +173,7 @@ export default function Modal({
       <div
         className={cn(
           "fixed inset-0 animate-fade-in",
-          isForm ? "bg-black/50 backdrop-blur-xs" : "bg-black/70 backdrop-blur-sm",
+          isForm ? "bg-black/60 backdrop-blur-xs" : "bg-black/70 backdrop-blur-sm",
         )}
         aria-hidden="true"
       />

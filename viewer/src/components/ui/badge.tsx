@@ -1,20 +1,40 @@
 import type { FC, ReactNode } from "react";
 
-export type BadgeTone = "success" | "info" | "warning" | "neutral" | "danger";
+import { cn } from "@/libs/cn";
 
-const TONES: Record<BadgeTone, string> = {
-  success: "bg-emerald-500/10 text-emerald-300 ring-emerald-500/20",
-  info: "bg-sky-500/10 text-sky-300 ring-sky-500/20",
-  warning: "bg-amber-500/10 text-amber-300 ring-amber-500/20",
-  neutral: "bg-neutral-500/10 text-neutral-300 ring-neutral-500/25",
-  danger: "bg-rose-500/10 text-rose-300 ring-rose-500/20",
+import type { BadgeTone } from "./types";
+
+export type { BadgeTone };
+
+/** Couleur de texte par ton : sert au Badge, au StatusBadge et au StatusDot. */
+export const TONE_TEXT: Record<BadgeTone, string> = {
+  success: "text-success",
+  info: "text-brand-light",
+  warning: "text-warning",
+  neutral: "text-neutral-400",
+  danger: "text-error",
 };
 
-type Props = { tone: BadgeTone; children: ReactNode };
+// Pastille de Coolify (badge de mise à jour) : fond 10 %, anneau intérieur 25 % de la même couleur.
+const TONES: Record<BadgeTone, string> = {
+  success: "bg-success/10 ring-success/25",
+  info: "bg-brand-light/10 ring-brand-light/25",
+  warning: "bg-warning/10 ring-warning/25",
+  neutral: "bg-white/6 ring-white/10",
+  danger: "bg-error/10 ring-error/25",
+};
 
-export const Badge: FC<Props> = ({ tone, children }) => (
+type Props = { tone: BadgeTone; children: ReactNode; className?: string };
+
+/** Pastille courte (compteur, libellé). Pour un état (ok, échec), préférer StatusBadge. */
+export const Badge: FC<Props> = ({ tone, children, className }) => (
   <span
-    className={`inline-flex shrink-0 items-center rounded-md px-1.5 py-0.5 text-[11px] font-medium ring-1 ring-inset ${TONES[tone]}`}
+    className={cn(
+      "inline-flex h-5 shrink-0 items-center gap-1 rounded-full px-2 text-2xs font-semibold whitespace-nowrap ring-1 ring-inset",
+      TONES[tone],
+      TONE_TEXT[tone],
+      className,
+    )}
   >
     {children}
   </span>

@@ -18,7 +18,15 @@ export const STATE_LABELS: Record<StateKey, string> = {
 /** Élément de states.json avec un identifiant stable pour React et la visionneuse. */
 export type Row = StatesItem & { id: string };
 
-export type Filters = { page: string; component: string; viewport: string; locale: string; query: string };
+export type Filters = {
+  page: string;
+  component: string;
+  viewport: string;
+  locale: string;
+  /** Persona (compte de test) ; `all` sans personas. */
+  persona: string;
+  query: string;
+};
 
 /** Capture parcourue par la visionneuse. */
 export type Shot = {
@@ -51,6 +59,7 @@ export function filterRows(rows: Row[], filters: Filters, skip?: keyof Filters):
       (skip === "component" || filters.component === ALL || row.component === filters.component) &&
       (skip === "viewport" || filters.viewport === ALL || row.viewport === filters.viewport) &&
       (skip === "locale" || filters.locale === ALL || row.locale === filters.locale) &&
+      (skip === "persona" || filters.persona === ALL || row.persona === filters.persona) &&
       (!query || `${row.label} ${row.text} ${row.page.routeKey} ${row.frame ?? ""}`.toLowerCase().includes(query)),
   );
 }
@@ -117,7 +126,7 @@ export function shotsOf(rows: Row[]): Shot[] {
 export const shotId = (row: Row, key: StateKey) => `${row.id}:${key}`;
 
 export const shotTitle = (row: Row, key: StateKey) =>
-  `${row.label} · ${STATE_LABELS[key]} · ${row.page.routeKey} · ${row.locale} · ${row.viewport}`;
+  `${row.label} · ${STATE_LABELS[key]} · ${row.page.routeKey} · ${row.persona ? `${row.persona} · ` : ""}${row.locale} · ${row.viewport}`;
 
 /** Contexte copié d'un état (même format que le canevas). */
 export const shotContext = (row: Row, key: StateKey, shot: StateShot) =>

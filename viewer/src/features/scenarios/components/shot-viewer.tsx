@@ -4,11 +4,11 @@ import { useEffect, type FC } from "react";
 import { ArrowLeft, ArrowRight, ExternalLink } from "lucide-react";
 import { useCaptureMenu } from "@/components/capture-menu/capture-menu-context";
 import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import Modal from "@/components/ui/modal";
 import { ModalBody } from "@/components/ui/modal-body";
-import { imageUrl, type Row, type Shot } from "../libs/rows";
-
-export type ViewerShot = { row: Row; shot: Shot };
+import type { ViewerShot } from "../hooks/use-shot-viewer";
+import { imageUrl } from "../libs/rows";
 
 type Props = {
   current: ViewerShot;
@@ -49,29 +49,25 @@ export const ShotViewer: FC<Props> = ({ current, position, onPrev, onNext, onClo
       title={title}
       headerActions={
         <div className="flex items-center gap-1">
-          <Button
-            iconOnly
+          <IconButton
             variant="subtle"
             size="sm"
-            radius="md"
             icon={<ArrowLeft />}
-            tooltip="Previous (←)"
+            label="Previous (←)"
             onClick={onPrev}
           />
-          <Button
-            iconOnly
+          <IconButton
             variant="subtle"
             size="sm"
-            radius="md"
             icon={<ArrowRight />}
-            tooltip="Next (→)"
+            label="Next (→)"
             onClick={onNext}
           />
         </div>
       }
       footer={
         <>
-          <span className="mr-auto min-w-0 flex-1 truncate text-xs text-tertiary">
+          <span className="mr-auto min-w-0 flex-1 truncate text-xs text-fg-faint">
             {shot.name} · {position}
           </span>
           {row.url && (

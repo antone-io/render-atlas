@@ -3,11 +3,15 @@
 import { useEffect, type FC } from "react";
 import { ArrowLeft, ArrowRight, ExternalLink } from "lucide-react";
 import { useCaptureMenu } from "@/components/capture-menu/capture-menu-context";
+import { TONE_TEXT } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import Modal from "@/components/ui/modal";
 import { ModalBody } from "@/components/ui/modal-body";
+import { STATUS } from "@core/report/status";
 import { pageContext } from "@/libs/capture-context";
-import { imageUrl, type Item } from "../libs/items";
+import { reportUrl } from "@/libs/report-source";
+import { captureNotes, personaPrefix, type Item } from "../libs/items";
 
 type Props = {
   item: Item;
@@ -32,8 +36,8 @@ export const CaptureViewer: FC<Props> = ({ item, position, onPrev, onNext, onClo
   }, [onPrev, onNext]);
 
   const size = item.width && item.height ? { width: item.width, height: item.height } : undefined;
-  const notes = [...(item.warnings ?? []), ...(item.error ? [item.error] : [])].join(" · ");
-  const title = `${item.route}  ·  ${item.locale} · ${item.viewport}`;
+  const notes = captureNotes(item).join(" · ");
+  const title = `${item.route}  ·  ${personaPrefix(item)}${item.locale} · ${item.viewport}`;
   const onContextMenu = useCaptureMenu(pageContext(item), title);
 
   return (
@@ -48,23 +52,21 @@ export const CaptureViewer: FC<Props> = ({ item, position, onPrev, onNext, onClo
       title={title}
       headerActions={
         <div className="flex items-center gap-1">
-          <span className="mr-1 text-xs text-tertiary tabular-nums">{position}</span>
-          <Button
-            iconOnly
+          <span className="mr-1 text-2xs text-fg-faint tabular-nums">{position}</span>
+          <IconButton
             variant="subtle"
             size="sm"
             radius="md"
             icon={<ArrowLeft />}
-            tooltip="Previous (←)"
+            label="Previous (←)"
             onClick={onPrev}
           />
-          <Button
-            iconOnly
+          <IconButton
             variant="subtle"
             size="sm"
             radius="md"
             icon={<ArrowRight />}
-            tooltip="Next (→)"
+            label="Next (→)"
             onClick={onNext}
           />
         </div>
@@ -72,7 +74,7 @@ export const CaptureViewer: FC<Props> = ({ item, position, onPrev, onNext, onClo
       footer={
         <>
           <span
-            className={`mr-auto min-w-0 flex-1 truncate text-xs ${item.state === "redirect" ? "text-blue-400" : "text-warning"}`}
+            className={`mr-auto min-w-0 flex-1 truncate text-xs ${TONE_TEXT[STATUS[item.state].tone]}`}
             title={notes || undefined}
           >
             {notes}
@@ -96,7 +98,7 @@ export const CaptureViewer: FC<Props> = ({ item, position, onPrev, onNext, onClo
           // Taille CSS de la capture (pixels / densité) : jamais agrandie ni déformée.
           <img
             key={item.id}
-            src={imageUrl(item.file)}
+            src={reportUrl(item.file)}
             alt={`${item.routeKey} (${item.locale}, ${item.viewport})`}
             width={size?.width}
             height={size?.height}

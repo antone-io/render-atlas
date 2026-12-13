@@ -24,6 +24,11 @@ describe("buildCommand", () => {
     expect(buildCommand(initialForm(info()), info())).toBe("render-atlas capture");
   });
 
+  it("ajoute le $ final de --only quand les pages enfants sont décochées", () => {
+    const form = { ...initialForm(info()), only: "/parametres", children: false };
+    expect(buildCommand(form, info())).toBe("render-atlas capture --only '/parametres$'");
+  });
+
   it("met --locale all quand toutes les langues sont cochées", () => {
     const form = { ...initialForm(info()), locales: ["fr", "en", "de"] };
     expect(buildCommand(form, info())).toBe("render-atlas capture --locale all");
@@ -62,5 +67,26 @@ describe("shellArg", () => {
 
   it("échappe les apostrophes", () => {
     expect(shellArg("it's here")).toBe("'it'\\''s here'");
+  });
+});
+
+describe("buildCommand --persona", () => {
+  const withPersonas = info({
+    personas: [
+      { id: "admin", label: "admin" },
+      { id: "free", label: "Free" },
+      { id: "agence", label: "Agence" },
+    ],
+  });
+
+  it("omet la persona par défaut, écrit all ou la liste sinon", () => {
+    const form = initialForm(withPersonas);
+    expect(buildCommand(form, withPersonas)).toBe("render-atlas capture");
+    expect(buildCommand({ ...form, personas: ["admin", "free", "agence"] }, withPersonas)).toBe(
+      "render-atlas capture --persona all",
+    );
+    expect(buildCommand({ ...form, personas: ["free", "agence"] }, withPersonas)).toBe(
+      "render-atlas capture --persona free,agence",
+    );
   });
 });
