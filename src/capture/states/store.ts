@@ -60,7 +60,8 @@ export function registerElement(
   el: Collected,
   full: boolean,
 ): Verdict {
-  const id = `${job.locale}|${job.viewport}|${el.key}`;
+  // Une persona voit d'autres éléments (droits, offre) : ses types sont capturés à part.
+  const id = `${job.persona ?? ""}|${job.locale}|${job.viewport}|${el.key}`;
   const existing = store.items.get(id);
   if (existing) {
     if (existing.page.routeKey !== job.routeKey && !existing.alsoOn.includes(job.routeKey))
@@ -76,6 +77,7 @@ export function registerElement(
     text: el.text,
     locale: job.locale,
     viewport: job.viewport,
+    ...(job.persona ? { persona: job.persona } : {}),
     page: pageRef(job),
     occurrences: el.occurrences,
     alsoOn: [],
@@ -92,7 +94,7 @@ export function pageRef(job: Job): StatesPageRef {
 
 /** Bilan d'une page. Une page reprise (retry) remplace son premier bilan. */
 export function recordPage(store: StatesStore, page: StatesPage): void {
-  store.pages.set(`${page.locale}|${page.viewport}|${page.routeKey}`, page);
+  store.pages.set(`${page.persona ?? ""}|${page.locale}|${page.viewport}|${page.routeKey}`, page);
 }
 
 /** Base des noms de fichier : libellé lisible + empreinte de la clé (deux types au même libellé). */

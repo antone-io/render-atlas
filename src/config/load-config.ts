@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import type { AtlasConfig, Viewport } from "./types.js";
+import type { AtlasConfig, Persona, Viewport } from "./types.js";
 
 export const CONFIG_FILES = [
   "render-atlas.config.mjs",
@@ -40,6 +40,23 @@ export function findConfigFile(cwd: string, explicit?: string): string {
   throw new Error(`No config file found in ${cwd} (${CONFIG_FILES.join(", ")})`);
 }
 
+const PERSONA_ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+
+/** `personas` : liste d'objets aux `id` kebab-case uniques. Absent : liste vide. */
+function checkPersonas(value: unknown): Persona[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) throw new Error("Config: `personas` must be a list");
+  const seen = new Set<string>();
+  for (const persona of value as unknown[]) {
+    const id = (persona as Persona | null)?.id;
+    if (typeof id !== "string" || !PERSONA_ID.test(id))
+      throw new Error(`Config: persona id must be kebab-case (got ${JSON.stringify(id)})`);
+    if (seen.has(id)) throw new Error(`Config: persona "${id}" is listed twice`);
+    seen.add(id);
+  }
+  return value as Persona[];
+}
+
 /** Vérifie la config et pose les valeurs par défaut. */
 export function resolveConfig(config: AtlasConfig, file: string): ResolvedConfig {
   if (!config || typeof config !== "object") throw new Error("Config must export an object");
@@ -67,6 +84,7 @@ export function resolveConfig(config: AtlasConfig, file: string): ResolvedConfig
     scenarios: config.scenarios ?? {},
     allowWrites: config.allowWrites ?? [],
     statesFrames: config.statesFrames ?? false,
+    personas: checkPersonas(config.personas),
     root,
     file,
   };

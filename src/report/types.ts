@@ -18,6 +18,8 @@ export type PageResult = {
   locale: string;
   viewport: string;
   url: string;
+  /** Persona de la session (`personas`) ; absente sans personas. Fichiers sous `<persona>/`. */
+  persona?: string;
   /** Chemin du PNG, relatif au dossier du rapport. Null si la capture a échoué. */
   file: string | null;
   /** Taille CSS de la capture (pixels du PNG / densité). */
@@ -49,7 +51,11 @@ export type Summary = {
     states: boolean;
     scenarios: boolean;
     scale: number;
+    /** Personas capturées (`--persona`), absent sans personas. */
+    personas?: string[];
   };
+  /** Id et nom des personas capturées, dans l'ordre (filtre « Account » de la galerie). */
+  personas?: Array<{ id: string; label: string }>;
   durationMs: number;
   counts: { ok: number; failed: number; loading: number; skipped: number };
   results: PageResult[];

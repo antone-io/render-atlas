@@ -64,19 +64,20 @@ render-atlas report [report-dir]     write the gallery pages again (after a pack
 render-atlas ui                      launcher page: pick options, run a capture, open its gallery
 ```
 
-| Option                        | Command | Effect                                                                                          |
-| ----------------------------- | ------- | ----------------------------------------------------------------------------------------------- |
-| `--only <text>\|<route>$[,…]` | capture | Routes or page paths containing `<text>` (a page URL is reduced to its path), or exactly `<route>` (with a trailing `$`). Comma: several filters. |
-| `--locale <code>\|all`        | capture | Locales from the config. Default: the first one.                                                |
-| `--viewport <name>\|all`      | capture | Viewports from the config. Default: `desktop`.                                                  |
-| `--workers <n>`               | capture | Parallel pages. Default: half the CPU cores, max 4.                                             |
-| `--scale 1\|2\|3`             | capture | Device scale factor. Default: `2`.                                                              |
-| `--config <file>`             | all     | Config file. Default: `render-atlas.config.mjs` (also `.js`, `.ts`, `.mts`).                    |
-| `--port <n>`                  | all     | Port of the gallery server. Default: `4600` (capture, ui: the next free port if taken).         |
-| `--no-serve`                  | capture | No live gallery server. The `file://` links stay live too.                                      |
-| `--help`                      | all     | Show the help.                                                                                  |
+| Option                        | Command | Effect                                                                                                                                                                                                                                              |
+| ----------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--only <text>\|<route>$[,…]` | capture | Routes or page paths containing `<text>`, or exactly `<route>` (with a trailing `$`). A pasted page URL captures that page and its child pages, with the values of the URL (`[slug]`); with a trailing `$`, the page alone. Comma: several filters. |
+| `--locale <code>\|all`        | capture | Locales from the config. Default: the first one.                                                                                                                                                                                                    |
+| `--viewport <name>\|all`      | capture | Viewports from the config. Default: `desktop`.                                                                                                                                                                                                      |
+| `--workers <n>`               | capture | Parallel pages. Default: half the CPU cores, max 4.                                                                                                                                                                                                 |
+| `--scale 1\|2\|3`             | capture | Device scale factor. Default: `2`.                                                                                                                                                                                                                  |
+| `--persona <id>\|all`         | capture | Personas (test accounts) of the config, one session each. Comma list allowed. Default: the first persona, or none without `personas`. See [Personas](#personas).                                                                                   |
+| `--config <file>`             | all     | Config file. Default: `render-atlas.config.mjs` (also `.js`, `.ts`, `.mts`).                                                                                                                                                                        |
+| `--port <n>`                  | all     | Port of the gallery server. Default: `4600` (capture, ui: the next free port if taken).                                                                                                                                                             |
+| `--no-serve`                  | capture | No live gallery server. The `file://` links stay live too.                                                                                                                                                                                          |
+| `--help`                      | all     | Show the help.                                                                                                                                                                                                                                      |
 
-`--locale` and `--viewport` also take a comma list (`--locale fr,en`).
+`--locale`, `--viewport` and `--persona` also take a comma list (`--locale fr,en`).
 
 Examples:
 
@@ -98,10 +99,12 @@ npx render-atlas ui            # http://127.0.0.1:4600/
 
 A page to run captures without the command line:
 
-- `/`: pick the routes (`--only`), locales, viewports, workers, scale, `--states` and its limits,
-  `--scenarios`. Start the capture, follow its log live, stop it, then open its gallery.
-- `/pages/`, `/states/`, `/scenarios/`, `/canvas/`: the gallery of the latest report, served
-  under `/atlas/`. After each run, they show the new report.
+- `/`: pick the routes (`--only`), locales, viewports, accounts (`--persona`, when the config has
+  `personas`), workers, scale, `--states` and its limits, `--scenarios`. Start the capture, follow its log live, stop it, then open its gallery.
+- `/pages/`, `/states/`, `/scenarios/`, `/canvas/`: the gallery, served under `/atlas/`. During a
+  run, they show the running capture and reload its data every second (new pages and
+  screenshots appear live, "Live capture" in the header). Otherwise, the latest finished report.
+  The run panel links to the live gallery and canvas (new tab, the log keeps running).
 
 Each run is `render-atlas capture … --no-serve` in a child process, one at a time. The options are
 checked like CLI flags. Stop sends Ctrl+C to the capture (the session is revoked), then kills it
@@ -127,10 +130,11 @@ Relative paths start from the directory of the config file.
 | `viewports`    | `Record<string, { width, height }>`                                        | `desktop` 1440×900, `mobile` 390×844           | Screen sizes.                                                                               |
 | `guestRoutes`  | `string[]`                                                                 | `[]`                                           | Routes opened without session (login, sign-up…).                                            |
 | `skipRoutes`   | `Record<string, string>`                                                   | `{}`                                           | Routes not captured, with the reason: `{ "/reset-password": "token required" }`.            |
-| `session`      | `{ create(), revoke?(session) }`                                           | none                                           | Session created before the run, revoked at the end (`laravelTinker`, or your own).          |
-| `data`         | `(session) => SampleData`                                                  | `{}`                                           | Local data read once, after the session (slugs, ids).                                       |
-| `segments`     | `(segment, { route, data, session }) => string[] \| { skip } \| undefined` | none                                           | Values of a dynamic segment, or the reason to skip the route.                               |
-| `auth`         | `(session, data, { baseUrl }) => { cookies?, localStorage? }`              | none                                           | Browser state set before each page with session.                                            |
+| `personas`     | `{ id, label?, ...any }[]`                                                 | none                                           | Test accounts: one session per persona, files under `<id>/`. See [Personas](#personas).     |
+| `session`      | `{ create(persona?), revoke?(session) }`                                   | none                                           | Session created before the run (one per persona), revoked at the end (`laravelTinker`…).    |
+| `data`         | `(session, persona?) => SampleData`                                        | `{}`                                           | Local data read once per session, after it (slugs, ids).                                    |
+| `segments`     | `(segment, { route, data, session, persona? }) => string[] \| { skip } \| undefined` | none                               | Values of a dynamic segment, or the reason to skip the route.                               |
+| `auth`         | `(session, data, { baseUrl, persona? }) => { cookies?, localStorage? }`    | none                                           | Browser state set before each page with session.                                            |
 | `ignore`       | `string[]`                                                                 | `[]`                                           | Selectors hidden on every capture (dev tools, overlays).                                    |
 | `loading`      | `string[]`                                                                 | `[]`                                           | Selectors of a visible loader (skeleton, spinner). The capture waits until none is visible. |
 | `demoLoaders`  | `string[]`                                                                 | `[]`                                           | Route prefixes where loaders are shown on purpose (a styleguide): they do not block.        |
@@ -193,6 +197,9 @@ session: laravelTinker({
 
 Print `{"error":"…"}` to stop the run with a message. `runTinker(code, options)` is exported for
 other calls.
+
+`createPhp` can also be a function: it gets the current persona (or nothing without `personas`)
+and returns the PHP. Escape what you put in the code (see [Personas](#personas)).
 
 ### `graphqlQuery(query, { url, token?, variables?, attempts?, allowRemote? })`
 
@@ -418,6 +425,50 @@ goes to `blocked`.
 Types exported for configs: `Scenario`, `ScenarioStep`, `ScenarioTarget`, `ScenarioText`,
 `ScenariosReport`, `ScenarioRecord`, `ScenarioStepRecord`.
 
+## Personas
+
+`personas` captures every page with several accounts in one run: an admin, a free user, a paid
+plan… Each persona gets its own session, created before its captures and revoked after them
+(also on Ctrl+C). Personas run one after the other, in one browser and one report.
+
+```js
+const EMAIL = /^[a-z0-9@.-]+$/; // only safe characters go into the PHP code
+
+export default defineConfig({
+  // …
+  personas: [
+    { id: "admin", label: "First admin" },
+    { id: "free", label: "Free plan", email: "free@app.test" },
+    { id: "agency", label: "Agency plan", email: "agency@app.test" },
+  ],
+  session: laravelTinker({
+    backDir: "../my-back",
+    createPhp: (persona) => {
+      if (!persona?.email) return ADMIN_PHP;
+      if (!EMAIL.test(persona.email)) throw new Error(`bad e-mail for ${persona.id}`);
+      return userPhp(persona.email); // your PHP: find the user, print a short-lived token
+    },
+    revokePhp,
+  }),
+  data: (session, persona) => loadData(session),
+  auth: (session, data, { persona }) => ({ localStorage: [/* … */] }),
+});
+```
+
+| Point            | Detail                                                                                                     |
+| ---------------- | ---------------------------------------------------------------------------------------------------------- |
+| Persona          | `id` (kebab-case, unique, folder name), `label` (written in `summary.json`), any other field for your adapters |
+| `--persona`      | `admin`, `admin,agency` or `all`. Default: the first persona                                               |
+| Adapters         | `session.create(persona)`, `data(session, persona)`, `segments(…, { persona })`, `auth(…, { persona })`    |
+| Guest pages      | Captured with the first persona only (no session, same page for everyone)                                  |
+| States           | An element type is captured once per persona (a plan can show other buttons)                               |
+| Files            | `<persona>/<locale>/<viewport>/<route>.png`, `states/<persona>/…`, `scenarios/<persona>/…`                |
+| JSON             | `persona` on each `PageResult`, `StatesItem`, `StatesPage` and `ScenarioRecord`                          |
+| `summary.json`   | `options.personas` (ids of the run) and `personas` (`{ id, label }`, in order)                              |
+| Gallery          | "Account" filter in Pages, States and Scenarios. Canvas: the persona joins the locale (`fr · agency`)       |
+
+Without `personas`, nothing changes: one session, no `persona` field, same paths.
+
 ## Output
 
 ```
@@ -446,7 +497,8 @@ type Summary = {
   version: 1;
   startedAt: string; // ISO date
   baseUrl: string;
-  options: { locales; viewports; only; workers; states; scenarios; scale };
+  options: { locales; viewports; only; workers; states; scenarios; scale; personas? };
+  personas?: { id: string; label: string }[]; // with personas only
   durationMs: number;
   counts: { ok; failed; loading; skipped };
   results: PageResult[];
@@ -459,6 +511,7 @@ type PageResult = {
   locale: string;
   viewport: string;
   url: string;
+  persona?: string; // with personas only
   file: string | null; // PNG path, relative to the report directory
   width?: number | null; // CSS size of the capture
   height?: number | null;
@@ -613,7 +666,8 @@ The run opens a real session on your app, often an admin one. So:
   (or a host of `allowedHosts`). `graphqlQuery` refuses a remote URL by default.
 - **The session is never written or printed.** It stays in memory. Tinker output is never shown
   (it holds the token). The report holds no cookie and no token.
-- **The session is revoked at the end**, also on Ctrl+C. If the revoke fails, the token expires on
+- **The session is revoked at the end**, also on Ctrl+C. With personas, each session is revoked
+  before the next one is created, and Ctrl+C revokes the current one. If the revoke fails, the token expires on
   its own: give it a short life (1 h).
 - **The gallery server listens on `127.0.0.1` only**, and serves nothing outside the viewer and the
   report directory. The launcher API refuses other hosts and other sites.

@@ -10,7 +10,7 @@ import type {
   ScenariosReport,
 } from "../report/scenarios-types.js";
 import type { ScenariosNote } from "../report/types.js";
-import type { Job } from "./jobs.js";
+import { personaDir, type Job } from "./jobs.js";
 import { checkUrl, stepErrors, watchErrors } from "./scenarios/errors.js";
 import { installWriteGuard } from "./scenarios/guard.js";
 import { validateScenario, type Messages } from "./scenarios/registry.js";
@@ -19,6 +19,8 @@ import { runStep, stepLabel } from "./scenarios/steps.js";
 export type ScenariosSettings = {
   config: ResolvedConfig;
   reload: () => Promise<void>;
+  /** Étape en cours, pour le log en direct. */
+  progress?: (message: string) => void;
 };
 
 // Une entrée par langue, écran, page et scénario : un nouvel essai de la page la remplace.
@@ -59,7 +61,7 @@ export async function captureScenarios(
   if (!scenarios.length) return null;
   const started = Date.now();
   const messages = await loadMessages(config, job.locale);
-  const dir = path.join("scenarios", job.locale, job.viewport, job.routeKey);
+  const dir = path.join("scenarios", ...personaDir(job), job.locale, job.viewport, job.routeKey);
   const blocked: string[] = [];
   const removeGuard = await installWriteGuard(page, blocked, config.allowWrites);
   const watch = watchErrors(page);
@@ -73,13 +75,17 @@ export async function captureScenarios(
         locale: job.locale,
         viewport: job.viewport,
         url: job.url,
+        ...(job.persona ? { persona: job.persona } : {}),
         name: String(scenario?.name),
         title: String(scenario?.title ?? scenario?.name),
         status: "failed",
         steps: [],
         blocked: [],
       };
-      results.set(`${job.locale}|${job.viewport}|${job.routeKey}|${entry.name}`, entry);
+      results.set(
+        `${job.persona ?? ""}|${job.locale}|${job.viewport}|${job.routeKey}|${entry.name}`,
+        entry,
+      );
       const problems = validateScenario(scenario, [messages]);
       if (problems.length) {
         entry.error = `invalid scenario: ${problems.join("; ")}`;
@@ -100,7 +106,8 @@ export async function captureScenarios(
       // Erreurs du rechargement : elles appartiennent à la page, pas à une étape.
       await watch.take();
       let failed = false;
-      for (const step of scenario.steps) {
+      const say = settings.progress ?? (() => undefined);
+      for (const [i, step] of scenario.steps.entries()) {
         const record: ScenarioStepRecord = {
           action: step.action,
           label: stepLabel(step),
@@ -132,6 +139,9 @@ export async function captureScenarios(
         }
         const errors = stepErrors(await watch.take(), blocked.length > blockedAtStart);
         if (errors.length) record.errors = errors;
+        say(
+          `scenario "${entry.name}" ${i + 1}/${scenario.steps.length} ${record.status === "ok" ? "✓" : "✗"} ${record.label}${record.reason ? ` (${record.reason})` : ""}`,
+        );
       }
       entry.blocked = [...new Set(blocked.slice(blockedBefore))];
       entry.status = failed ? "failed" : "ok";

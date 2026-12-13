@@ -19,6 +19,8 @@ export type RunRequest = {
   statesMax?: number;
   statesTime?: number;
   scenarios?: boolean;
+  /** Ids des personas (`--persona`). */
+  personas?: string[];
 };
 
 export type RunState = "running" | "done" | "failed" | "stopped";
@@ -49,6 +51,8 @@ export type LauncherInfo = {
   viewports: string[];
   /** La config a des scénarios (`--scenarios` utile). */
   scenarios: boolean;
+  /** Personas de la config (id et nom), vide sans `personas`. */
+  personas?: Array<{ id: string; label: string }>;
   defaults: { workers: number; scale: number; statesMax: number; statesTime: number };
   /** Dernier run du serveur (en cours ou fini), null si aucun. */
   run: RunStatus | null;

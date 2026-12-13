@@ -70,6 +70,15 @@ describe("runRequestToFlags", () => {
     expect(() => runRequestToFlags({ workers: "2" })).toThrow("workers");
     expect(() => runRequestToFlags({ states: "yes" })).toThrow("states");
     expect(() => runRequestToFlags({ only: 3 })).toThrow("only");
+    expect(() => runRequestToFlags({ personas: "admin" })).toThrow("personas");
+  });
+
+  it("turns personas into --persona", () => {
+    expect(runRequestToFlags({ personas: ["admin", "agence"] })).toEqual([
+      "--persona",
+      "admin,agence",
+    ]);
+    expect(runRequestToFlags({ personas: [] })).toEqual([]);
   });
 });
 
@@ -95,6 +104,14 @@ if (args.includes("slow")) {
   process.on("SIGINT", () => { console.log("[render-atlas] session revoked"); process.exit(130); });
   console.log("[render-atlas] waiting");
   setInterval(() => {}, 1000);
+} else if (args.includes("live")) {
+  // Capture en cours : données live écrites, pas encore de summary.json.
+  const dir = path.join(process.cwd(), "reports", "2026-12-08_11-00-00");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, "atlas-data.js"), "window.__ATLAS_DATA__ = " + JSON.stringify({ "summary.json": { run: "live" }, __live: true }) + ";");
+  process.on("SIGINT", () => process.exit(130));
+  console.log("[render-atlas] 1 captures, 4 workers → reports/2026-12-08_11-00-00");
+  setInterval(() => {}, 1000);
 } else if (args.includes("fail")) {
   console.error("[render-atlas] ✗ boom");
   process.exit(1);
@@ -112,6 +129,8 @@ describe("launcher server", () => {
   let launcher: Launcher;
   let server: http.Server;
   let port = 0;
+  // Lignes envoyées au terminal de `ui` (option onLine).
+  const terminal: string[] = [];
 
   beforeAll(async () => {
     writeFile(tmp.dir, "reports/2026-12-01_10-00-00/summary.json", JSON.stringify({ run: "old" }));
@@ -121,13 +140,19 @@ describe("launcher server", () => {
     writeFile(tmp.dir, "viewer/atlas-data.js", "stale");
     const cliPath = writeFile(tmp.dir, "fake-cli.mjs", FAKE_CLI);
     const config = makeConfig({ locales: ["fr", "en"], outDir: path.join(tmp.dir, "reports") });
-    launcher = createLauncher({ config, cwd: tmp.dir, cliPath });
+    launcher = createLauncher({
+      config,
+      cwd: tmp.dir,
+      cliPath,
+      onLine: (line) => terminal.push(line),
+    });
     server = await startViewServer({
       reportDir: launcher.reportDir,
       viewerDir: path.join(tmp.dir, "viewer"),
       port: 0,
       handle: launcher.handle,
       launcher: true,
+      live: launcher.live,
     });
     const address = server.address();
     if (!address || typeof address === "string") throw new Error("no port");
@@ -140,7 +165,12 @@ describe("launcher server", () => {
     tmp.cleanup();
   });
 
-  type Res = { status: number; body: string; json: () => unknown };
+  type Res = {
+    status: number;
+    body: string;
+    headers: http.IncomingHttpHeaders;
+    json: () => unknown;
+  };
   function request(
     urlPath: string,
     init: { method?: string; headers?: Record<string, string>; body?: string } = {},
@@ -159,7 +189,12 @@ describe("launcher server", () => {
           res.setEncoding("utf8");
           res.on("data", (chunk: string) => (body += chunk));
           res.on("end", () =>
-            resolve({ status: res.statusCode ?? 0, body, json: () => JSON.parse(body) }),
+            resolve({
+              status: res.statusCode ?? 0,
+              body,
+              headers: res.headers,
+              json: () => JSON.parse(body),
+            }),
           );
         },
       );
@@ -216,6 +251,7 @@ describe("launcher server", () => {
       locales: ["fr", "en"],
       viewports: ["desktop", "mobile"],
       scenarios: false,
+      personas: [],
       run: null,
       latestReport: path.join("reports", "2026-12-01_10-00-00"),
     });
@@ -247,10 +283,28 @@ describe("launcher server", () => {
     );
     expect(run.log).toContain("a line on stderr");
     expect(run.logTotal).toBe(3);
+    // Même log dans le terminal de `ui`, dès qu'il arrive.
+    expect(terminal.slice(0, 3)).toEqual(run.log);
     const tail = (await request("/api/run?since=2")).json() as RunStatus;
     expect(tail).toMatchObject({ logStart: 2, logTotal: 3 });
     expect(tail.log).toHaveLength(1);
     expect((await request("/atlas/summary.json")).json()).toEqual({ run: "new" });
+  });
+
+  it("serves the running capture under /atlas/ with x-atlas-live, then the last finished report", async () => {
+    await post("/api/run", { only: "live" });
+    const run = await waitFor((r) => r.log.some((l) => l.includes("captures")));
+    expect(run.reportDir).toBe(path.join("reports", "2026-12-08_11-00-00"));
+    expect(launcher.live()).toBe(true);
+    const during = await request("/atlas/summary.json");
+    expect(during.json()).toEqual({ run: "live" });
+    expect(during.headers["x-atlas-live"]).toBe("1");
+    await post("/api/stop", {});
+    await waitFor((r) => r.state === "stopped");
+    expect(launcher.live()).toBe(false);
+    const after = await request("/atlas/summary.json");
+    expect(after.headers["x-atlas-live"]).toBeUndefined();
+    expect(after.json()).toEqual({ run: "new" });
   });
 
   it("marks a failed capture", async () => {

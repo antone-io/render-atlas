@@ -1,4 +1,4 @@
-import { createReadStream, existsSync, readdirSync, statSync } from "node:fs";
+import { createReadStream, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import http from "node:http";
 import path from "node:path";
 
@@ -56,6 +56,21 @@ export function launcherPath(urlPath: string): string | null {
 }
 
 /**
+ * Données d'un rapport en cours, lues dans son `atlas-data.js` (réécrit chaque seconde par la
+ * capture) : son `summary.json` n'existe qu'à la fin. Null si le fichier manque ou est illisible.
+ */
+export function readLiveData(reportDir: string): Record<string, unknown> | null {
+  try {
+    const text = readFileSync(path.join(reportDir, "atlas-data.js"), "utf8");
+    const json = text.replace(/^\s*window\.__ATLAS_DATA__\s*=\s*/, "").replace(/;\s*$/, "");
+    const data = JSON.parse(json) as unknown;
+    return data && typeof data === "object" ? (data as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Sert la visionneuse (export statique Next.js) et le rapport sous `/atlas/`.
  * Écoute sur 127.0.0.1 seulement : les captures montrent des données locales.
  */
@@ -69,6 +84,8 @@ export function startViewServer(input: {
   handle?: (req: http.IncomingMessage, res: http.ServerResponse) => boolean;
   /** Mode `ui` : URLs de `launcherPath`. */
   launcher?: boolean;
+  /** Capture en cours (`ui`) : en-tête `x-atlas-live: 1` sur `/atlas/`, la galerie relit. */
+  live?: () => boolean;
 }): Promise<http.Server> {
   const fixed = typeof input.reportDir === "string" ? path.resolve(input.reportDir) : null;
   const getReportDir = typeof input.reportDir === "function" ? input.reportDir : () => fixed;
@@ -82,8 +99,24 @@ export function startViewServer(input: {
     const file = inReport
       ? reportDir && resolveInside(path.resolve(reportDir), urlPath.slice("/atlas".length))
       : viewerPath && resolveInside(viewerDir, viewerPath);
+    const liveHeader: Record<string, string> =
+      inReport && input.live?.() ? { "x-atlas-live": "1" } : {};
+    // Rapport en cours : ses JSON ne sont encore que dans `atlas-data.js`.
+    const name = urlPath.slice("/atlas/".length);
+    if (!file && inReport && reportDir && /^[a-z-]+\.json$/.test(name)) {
+      const value = readLiveData(path.resolve(reportDir))?.[name];
+      if (value !== undefined) {
+        res.writeHead(200, {
+          "content-type": MIME[".json"]!,
+          "cache-control": "no-store",
+          ...liveHeader,
+        });
+        res.end(JSON.stringify(value));
+        return;
+      }
+    }
     if (!file) {
-      res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
+      res.writeHead(404, { "content-type": "text/plain; charset=utf-8", ...liveHeader });
       res.end("Not found");
       return;
     }
@@ -93,6 +126,7 @@ export function startViewServer(input: {
       // `atlas-data.js` : réécrit chaque seconde pendant la capture.
       "cache-control":
         inReport || path.basename(file) === "atlas-data.js" ? "no-store" : "public, max-age=300",
+      ...liveHeader,
     });
     createReadStream(file).pipe(res);
   });

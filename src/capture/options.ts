@@ -11,10 +11,13 @@ export type CaptureOptions = {
   /** `--states` : null si absent. */
   states: { max: number; timeoutMs: number } | null;
   scenarios: boolean;
+  /** Ids des personas choisies (`--persona`), vide sans `personas` dans la config. */
+  personas: string[];
 };
 
 const VALUE_FLAGS = [
   "--only", "--locale", "--viewport", "--workers", "--scale", "--config", "--port", "--states-max", "--states-time",
+  "--persona",
 ];
 const BOOLEAN_FLAGS = ["--states", "--scenarios", "--help", "--no-serve"];
 
@@ -62,6 +65,8 @@ export function captureOptions(flags: Record<string, string>, config: ResolvedCo
   const statesTime = Number(flags["states-time"] ?? 120);
   if (!(statesMax >= 1)) throw new Error("--states-max: number >= 1");
   if (!(statesTime >= 5)) throw new Error("--states-time: seconds >= 5");
+  const personaIds = config.personas.map((p) => p.id);
+  if (flags.persona && !personaIds.length) throw new Error("--persona: no `personas` in the config");
   return {
     only: flags.only ?? "",
     locales: pick(flags.locale, config.locales, [config.locales[0]!], "--locale"),
@@ -70,5 +75,6 @@ export function captureOptions(flags: Record<string, string>, config: ResolvedCo
     scale,
     states: flags.states ? { max: statesMax, timeoutMs: statesTime * 1000 } : null,
     scenarios: Boolean(flags.scenarios),
+    personas: pick(flags.persona, personaIds, personaIds.slice(0, 1), "--persona"),
   };
 }

@@ -89,7 +89,12 @@ describe("captureScenarios (real browser)", () => {
       guest: false,
       url: startUrl,
     };
-    const note = await captureScenarios(page, job, outDir, { config, reload });
+    const progress: string[] = [];
+    const note = await captureScenarios(page, job, outDir, {
+      config,
+      reload,
+      progress: (message) => progress.push(message),
+    });
     const [detail, stay] = writeScenariosJson(outDir).scenarios;
     expect(note).toMatchObject({ scenarios: 2, ok: 1, captures: 1, blocked: 1 });
 
@@ -107,5 +112,13 @@ describe("captureScenarios (real browser)", () => {
     // Sans navigate : repart de la page de départ, échoue au changement de page.
     expect(stay!.steps.map((s) => s.status)).toEqual(["ok", "failed", "skipped"]);
     expect(stay!.steps[1]!.reason).toBe("navigated to /fr/sites/1");
+
+    // Log en direct : une ligne par étape jouée, avec son résultat (sautées : rien).
+    expect(progress[0]).toBe('scenario "detail" 1/7 ✓ click button "Load"');
+    expect(progress).toContain(
+      'scenario "stay" 2/3 ✗ click link "Site one" (navigated to /fr/sites/1)',
+    );
+    expect(progress.filter((m) => m.startsWith('scenario "detail"'))).toHaveLength(7);
+    expect(progress.filter((m) => m.startsWith('scenario "stay"'))).toHaveLength(2);
   }, 30_000);
 });

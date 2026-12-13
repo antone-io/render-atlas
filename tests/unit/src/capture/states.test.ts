@@ -122,6 +122,23 @@ describe("registerElement", () => {
     });
   });
 
+  it("captures a type again for each persona, with the persona in the entry", () => {
+    const store = storeFor("/report");
+    expect(registerElement(store, job("home"), element("k"), false).kind).toBe("new");
+    const agence = registerElement(
+      store,
+      { ...job("home"), persona: "agence" },
+      element("k"),
+      false,
+    );
+    if (agence.kind !== "new") throw new Error("expected a new entry");
+    expect(agence.entry.persona).toBe("agence");
+    expect(
+      registerElement(store, { ...job("about"), persona: "agence" }, element("k"), false),
+    ).toEqual({ kind: "seen" });
+    expect(agence.entry.alsoOn).toEqual(["about"]);
+  });
+
   it("skips new types once the page is full, but still notes seen ones", () => {
     const store = storeFor("/report");
     registerElement(store, job("home"), element("a"), false);
@@ -292,6 +309,7 @@ describe("captureStates (real browser)", () => {
         await page.waitForLoadState("load");
       };
       await load();
+      const progress: string[] = [];
       const note = await captureStates(page, job("home"), temp.dir, {
         max: 50,
         timeoutMs: 60_000,
@@ -299,6 +317,7 @@ describe("captureStates (real browser)", () => {
         ignore: [],
         componentAttribute: "data-component",
         frames: true,
+        progress: (message) => progress.push(message),
       });
       const data = writeStatesJson(temp.dir);
       const byText = Object.fromEntries(data.items.map((i) => [i.text, i]));
@@ -321,6 +340,10 @@ describe("captureStates (real browser)", () => {
       ).toBe(true);
       // Jamais de clic sur « Delete », aucune écriture.
       expect(posts).toEqual([]);
+      // Log en direct : éléments trouvés, puis chaque élément et chaque menu.
+      expect(progress[0]).toMatch(/^states: \d+ elements found$/);
+      expect(progress).toContain("states: element 1 (hover, focus, active)");
+      expect(progress.some((m) => /^states: menu 1\/\d+$/.test(m))).toBe(true);
     } finally {
       await browser.close();
     }

@@ -45,6 +45,8 @@ export type StatesItem = {
   text: string;
   locale: string;
   viewport: string;
+  /** Persona de la session (`personas`) ; absente sans personas. */
+  persona?: string;
   /** Page où l'exemplaire a été capturé. */
   page: StatesPageRef;
   /** Nombre d'éléments de ce type sur cette page. */
@@ -68,6 +70,7 @@ export type StatesItem = {
 export type StatesPage = StatesPageRef & {
   locale: string;
   viewport: string;
+  persona?: string;
   /** Types repérés sur la page. */
   found: number;
   /** Types nouveaux, capturés ici. */

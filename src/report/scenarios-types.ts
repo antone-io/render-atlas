@@ -31,6 +31,8 @@ export type ScenarioRecord = {
   locale: string;
   viewport: string;
   url: string;
+  /** Persona de la session (`personas`) ; absente sans personas. */
+  persona?: string;
   name: string;
   title: string;
   status: "ok" | "failed";

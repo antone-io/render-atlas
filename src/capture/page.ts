@@ -6,7 +6,7 @@ import type { BrowserContext, Page, Request } from "playwright";
 import { REDIRECT_PREFIX } from "../report/status.js";
 import type { PageResult, ScenariosNote, StatesNote } from "../report/types.js";
 import { readPngSize } from "../utils/png-size.js";
-import type { Job } from "./jobs.js";
+import { personaDir, type Job } from "./jobs.js";
 
 export type PageSettings = {
   /** Sélecteur des chargements visibles, vide pour ne rien attendre. */
@@ -14,6 +14,8 @@ export type PageSettings = {
   requests: string[];
   ignoreLoaders: boolean;
   scale: number;
+  /** Étape en cours, pour le log en direct. */
+  progress?: (message: string) => void;
   /** Étapes jouées sur une page prête (`--states`, `--scenarios`). `reload` la remet en état. */
   afterCapture?: (page: Page, job: Job, reload: () => Promise<void>) => Promise<{ states?: StatesNote | null; scenarios?: ScenariosNote | null }>;
 };
@@ -129,12 +131,15 @@ export async function capturePage(
 ): Promise<PageResult> {
   const started = Date.now();
   const { guest: _guest, ...base } = job;
-  const file = path.join(job.locale, job.viewport, `${job.routeKey}.png`);
+  const file = path.join(...personaDir(job), job.locale, job.viewport, `${job.routeKey}.png`);
   const page = await context.newPage();
   const { inflight, pageErrors, requestErrors } = watchPage(page, settings);
+  const say = settings.progress ?? (() => undefined);
   try {
+    say("opening…");
     const response = await page.goto(job.url, { waitUntil: "domcontentloaded", timeout: NAV_TIMEOUT });
     await page.waitForLoadState("networkidle", { timeout: 20_000 }).catch(() => undefined);
+    say(`loaded (HTTP ${response?.status() ?? "?"}), waiting for a quiet page…`);
     let ready = await waitForReady(page, inflight, settings);
     // Hydratation lente (next dev chargé) : page vide au repos, skeletons ensuite. Second tour.
     if (ready && !settings.ignoreLoaders) {
@@ -145,6 +150,7 @@ export async function capturePage(
     }
     mkdirSync(path.dirname(path.join(outDir, file)), { recursive: true });
     await page.screenshot({ path: path.join(outDir, file), fullPage: true, animations: "disabled", timeout: NAV_TIMEOUT });
+    say("full page captured");
     // Skeleton apparu pendant la capture : la page n'était pas finie.
     if (ready && !settings.ignoreLoaders) {
       ready = (await countVisibleLoaders(page, settings.loadingSelector).catch(() => 1)) === 0;

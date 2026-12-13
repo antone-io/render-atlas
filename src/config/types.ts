@@ -12,6 +12,18 @@ export type AtlasRoute = {
   localized?: Record<string, string>;
 };
 
+/**
+ * Compte de test (`personas`) : une session par persona, captures rangées sous `<id>/`.
+ * Les autres champs sont libres et passés tels quels à `session`, `data`, `segments` et `auth`.
+ */
+export type Persona = {
+  /** Identifiant kebab-case : dossier du rapport et valeur de `--persona`. */
+  id: string;
+  /** Nom lisible dans la galerie. Défaut : `id`. */
+  label?: string;
+  [key: string]: unknown;
+};
+
 /** Session créée avant les captures (jeton, cookie…). Jamais affichée ni écrite sur disque. */
 export type Session = Record<string, unknown>;
 
@@ -23,6 +35,8 @@ export type SegmentContext = {
   route: string;
   data: SampleData;
   session: Session | null;
+  /** Persona en cours, absente sans `personas` dans la config. */
+  persona?: Persona;
 };
 
 /** Valeurs d'un segment dynamique, ou raison de ne pas capturer la route. */
@@ -37,7 +51,8 @@ export type AuthState = {
 };
 
 export type SessionAdapter = {
-  create(): Promise<Session>;
+  /** Reçoit la persona en cours (absente sans `personas` dans la config). */
+  create(persona?: Persona): Promise<Session>;
   /** Rend true si la session est bien révoquée. */
   revoke?(session: Session): Promise<boolean>;
 };
@@ -66,17 +81,26 @@ export interface AtlasConfig {
   guestRoutes?: string[];
   /** Pages non capturées, avec la raison : `{ "/reset-password": "token required" }`. */
   skipRoutes?: Record<string, string>;
-  /** Session créée au début, révoquée à la fin. */
+  /**
+   * Comptes de test : une session par persona (créée avant ses captures, révoquée après).
+   * `--persona <id>|all` choisit ; défaut : la première. Absent : une seule session, comme avant.
+   */
+  personas?: Persona[];
+  /** Session créée au début (une par persona), révoquée à la fin. */
   session?: SessionAdapter;
-  /** Données locales lues une fois, après la session. */
-  data?: (session: Session | null) => SampleData | Promise<SampleData>;
+  /** Données locales lues une fois, après la session (une fois par persona). */
+  data?: (session: Session | null, persona?: Persona) => SampleData | Promise<SampleData>;
   /** Valeurs des segments dynamiques (`[slug]`, `[id]`…). */
   segments?: (
     segment: string,
     context: SegmentContext,
   ) => SegmentResult | undefined | Promise<SegmentResult | undefined>;
   /** Cookies et localStorage des pages avec session. */
-  auth?: (session: Session | null, data: SampleData, context: { baseUrl: string }) => AuthState;
+  auth?: (
+    session: Session | null,
+    data: SampleData,
+    context: { baseUrl: string; persona?: Persona },
+  ) => AuthState;
   /** Sélecteurs masqués sur chaque capture (outils de dev, overlays). */
   ignore?: string[];
   /** Sélecteurs d'un chargement visible (skeletons, spinners) : la capture les attend. */

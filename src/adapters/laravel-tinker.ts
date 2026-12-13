@@ -1,15 +1,18 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
-import type { Session, SessionAdapter } from "../config/types.js";
+import type { Persona, Session, SessionAdapter } from "../config/types.js";
 
 const execFileAsync = promisify(execFile);
 
 export type TinkerOptions = {
   /** Dossier du back Laravel. */
   backDir: string;
-  /** Code PHP qui crée la session et l'écrit en JSON entre deux marqueurs. */
-  createPhp: string;
+  /**
+   * Code PHP qui crée la session et l'écrit en JSON entre deux marqueurs. Fonction : reçoit la
+   * persona en cours (`personas`), ou rien sans personas. L'hôte échappe ce qu'il y met.
+   */
+  createPhp: string | ((persona?: Persona) => string);
   /** Code PHP qui révoque la session. Il écrit `{"ok":true}` entre deux marqueurs. */
   revokePhp?: (session: Session) => string;
   /** Marqueur autour du JSON. Défaut : `@@ATLAS@@`. */
@@ -39,8 +42,10 @@ export async function runTinker(code: string, options: Pick<TinkerOptions, "back
  */
 export function laravelTinker(options: TinkerOptions): SessionAdapter {
   return {
-    async create() {
-      const result = await runTinker(options.createPhp, options);
+    async create(persona) {
+      const code =
+        typeof options.createPhp === "function" ? options.createPhp(persona) : options.createPhp;
+      const result = await runTinker(code, options);
       if (result.error) throw new Error(`tinker: ${String(result.error)}`);
       return result;
     },

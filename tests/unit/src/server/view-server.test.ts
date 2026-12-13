@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   findLatestReport,
   launcherPath,
+  readLiveData,
   resolveInside,
   startViewServer,
 } from "../../../../src/server/view-server.js";
@@ -29,6 +30,17 @@ beforeAll(() => {
 });
 
 afterAll(() => tmp.cleanup());
+
+describe("readLiveData", () => {
+  it("reads the data of atlas-data.js, null when the file is missing or broken", () => {
+    const dir = path.join(tmp.dir, "live-read");
+    writeFile(dir, "atlas-data.js", 'window.__ATLAS_DATA__ = {"summary.json":{"version":1}};\n');
+    expect(readLiveData(dir)).toEqual({ "summary.json": { version: 1 } });
+    expect(readLiveData(path.join(tmp.dir, "nowhere"))).toBeNull();
+    writeFile(dir, "atlas-data.js", "window.__ATLAS_DATA__ = {broken");
+    expect(readLiveData(dir)).toBeNull();
+  });
+});
 
 describe("resolveInside", () => {
   it("returns a file of the folder", () => {
@@ -168,6 +180,51 @@ describe("startViewServer", () => {
     );
     await new Promise<void>((resolve) => empty.close(() => resolve()));
     expect(status).toBe(404);
+  });
+
+  it("serves the JSON of a running capture from atlas-data.js, with x-atlas-live", async () => {
+    const liveDir = path.join(outDir, "2026-12-08_14-00-00");
+    writeFile(
+      liveDir,
+      "atlas-data.js",
+      `window.__ATLAS_DATA__ = ${JSON.stringify({ "summary.json": { version: 1, live: "a\u003cb" }, __live: true })};\n`,
+    );
+    let live = true;
+    const server = await startViewServer({
+      reportDir: () => liveDir,
+      viewerDir,
+      port: 0,
+      live: () => live,
+    });
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("no port");
+    const fetchLive = (urlPath: string) =>
+      new Promise<{ status: number; live?: string; body: string }>((resolve, reject) =>
+        http
+          .get({ host: "127.0.0.1", port: address.port, path: urlPath }, (res) => {
+            let body = "";
+            res.on("data", (c: Buffer) => (body += c.toString()));
+            res.on("end", () =>
+              resolve({
+                status: res.statusCode ?? 0,
+                live: res.headers["x-atlas-live"] as string | undefined,
+                body,
+              }),
+            );
+          })
+          .on("error", reject),
+      );
+    try {
+      const summary = await fetchLive("/atlas/summary.json");
+      expect(summary).toMatchObject({ status: 200, live: "1" });
+      expect(JSON.parse(summary.body)).toEqual({ version: 1, live: "a<b" });
+      // JSON absent du run : 404, mais toujours marqué live (la galerie continue de relire).
+      expect(await fetchLive("/atlas/states.json")).toMatchObject({ status: 404, live: "1" });
+      live = false;
+      expect((await fetchLive("/atlas/summary.json")).live).toBeUndefined();
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 
   it("refuses a path traversal", async () => {

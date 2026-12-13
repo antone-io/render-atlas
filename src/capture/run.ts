@@ -5,8 +5,8 @@ import { pathToFileURL } from "node:url";
 import type { Browser, BrowserContext } from "playwright";
 
 import type { ResolvedConfig } from "../config/load-config.js";
-import type { SampleData, Session } from "../config/types.js";
-import type { PageResult, Summary } from "../report/types.js";
+import type { Persona, SampleData, Session } from "../config/types.js";
+import type { PageResult, SkippedRoute, Summary } from "../report/types.js";
 import { assertLocalUrl } from "../utils/local-url.js";
 import { stamp } from "../utils/stamp.js";
 import { writeAtlasData, writeReportPages, type LiveData } from "../report/write-pages.js";
@@ -55,12 +55,18 @@ async function runJobs(input: {
   options: CaptureOptions;
   session: Session | null;
   data: SampleData;
+  persona?: Persona;
   outDir: string;
   log: Logger;
   onResult?: (result: PageResult) => void;
 }): Promise<PageResult[]> {
-  const { browser, jobs, config, options, session, data, outDir, log, onResult } = input;
+  const { browser, jobs, config, options, session, data, persona, outDir, log, onResult } = input;
+  const who = (job: Job) => (job.persona ? `${job.persona} ` : "");
+  // Ligne de progression d'une page : le log avance pendant les longues pages (`--states`).
+  const progressFor = (job: Job) => (message: string) =>
+    log(`  ↳ ${who(job)}${job.locale} ${job.viewport} ${job.routeKey}: ${message}`);
   const settingsFor = (job: Job): PageSettings => ({
+    progress: progressFor(job),
     loadingSelector: config.loading.join(", "),
     requests: config.requests,
     ignoreLoaders: config.demoLoaders.some((prefix) => job.route.startsWith(prefix)),
@@ -89,10 +95,11 @@ async function runJobs(input: {
                     componentAttribute: config.componentAttribute,
                     allowWrites: config.allowWrites,
                     frames: config.statesFrames,
+                    progress: progressFor(job),
                   }).catch((error: unknown) => ({ error: firstLine(error) }))
                 : null;
             const scenarios = options.scenarios
-              ? await captureScenarios(page, job, outDir, { config, reload }).catch(
+              ? await captureScenarios(page, job, outDir, { config, reload, progress: progressFor(job) }).catch(
                   (error: unknown) => ({ error: firstLine(error) }),
                 )
               : null;
@@ -106,7 +113,9 @@ async function runJobs(input: {
     const key = `${job.viewport}|${job.guest}`;
     if (!contexts.has(key)) {
       const auth =
-        job.guest || !config.auth ? null : config.auth(session, data, { baseUrl: config.baseUrl });
+        job.guest || !config.auth
+          ? null
+          : config.auth(session, data, { baseUrl: config.baseUrl, ...(persona ? { persona } : {}) });
       contexts.set(
         key,
         makeContext(browser, {
@@ -130,7 +139,7 @@ async function runJobs(input: {
       onResult?.(result);
       const notes = (result.error ?? result.warnings?.join(", ") ?? "") + extraNotes(result);
       log(
-        `[${results.length}/${jobs.length}] ${mark(result)} ${job.locale} ${job.viewport} ${job.routeKey} (${(result.ms / 1000).toFixed(1)} s) ${notes}`,
+        `[${results.length}/${jobs.length}] ${mark(result)} ${who(job)}${job.locale} ${job.viewport} ${job.routeKey} (${(result.ms / 1000).toFixed(1)} s) ${notes}`,
       );
     }
   };
@@ -149,13 +158,16 @@ const needsRetry = (r: PageResult) =>
 /** Intervalle d'écriture de `atlas-data.js` pendant la capture (galerie en direct). */
 const LIVE_MS = 1000;
 
-const resultKey = (r: PageResult) => `${r.locale}|${r.viewport}|${r.url}`;
+const resultKey = (r: PageResult) => `${r.persona ?? ""}|${r.locale}|${r.viewport}|${r.url}`;
 
 export type CaptureRun = { summary: Summary; outDir: string; pages: string[] };
 
 /**
  * Lance toutes les captures et écrit `summary.json`. `onCleanup` reçoit tout de suite la
  * fonction de nettoyage, pour un arrêt propre pendant la capture.
+ *
+ * Personas (`--persona`) : une à la suite de l'autre, chacune avec sa session, créée avant ses
+ * captures et révoquée après. Un seul navigateur, un seul rapport (fichiers sous `<persona>/`).
  */
 export async function runCapture(
   config: ResolvedConfig,
@@ -168,16 +180,32 @@ export async function runCapture(
   assertLocalUrl(config.baseUrl, config.allowedHosts);
   const startedAt = new Date();
   const outDir = path.join(config.outDir, stamp(startedAt));
+  // Sans `personas` : un seul tour, sans persona (comportement d'avant).
+  const personas: Array<Persona | undefined> = options.personas.length
+    ? options.personas.map((id) => {
+        const found = config.personas.find((p) => p.id === id);
+        if (!found) throw new Error(`--persona: unknown persona "${id}"`);
+        return found;
+      })
+    : [undefined];
   let session: Session | null = null;
+  let owner: Persona | undefined;
   let browser: Browser | null = null;
+  let stopped = false;
+  const revoke = async (current: Session, persona: Persona | undefined) => {
+    if (!config.session?.revoke) return;
+    const revoked = await config.session.revoke(current).catch(() => false);
+    const who = persona ? ` (${persona.id})` : "";
+    log(revoked ? `[render-atlas] session revoked${who}` : `[render-atlas] ⚠ session not revoked${who}`);
+  };
   const cleanup = async () => {
+    // Arrêt (Ctrl+C) : aucune persona suivante ne démarre.
+    stopped = true;
     if (browser) await browser.close().catch(() => undefined);
     browser = null;
-    if (session && config.session?.revoke) {
-      const revoked = await config.session.revoke(session).catch(() => false);
-      log(revoked ? "[render-atlas] session revoked" : "[render-atlas] ⚠ session not revoked");
-    }
+    const current = session;
     session = null;
+    if (current) await revoke(current, owner);
   };
   let liveTimer: ReturnType<typeof setInterval> | null = null;
   const stopLive = () => {
@@ -186,25 +214,44 @@ export async function runCapture(
   };
   onCleanup?.(cleanup);
   try {
-    if (config.session) {
-      log("[render-atlas] creating session…");
-      session = await config.session.create();
-    }
-    const data = (await config.data?.(session)) ?? {};
     const routes =
       typeof config.routes === "function"
         ? await config.routes({ root: config.root })
         : config.routes;
-    const { jobs, skipped } = await buildJobs({ config, options, routes, data, session });
-    if (!jobs.length && options.only)
-      log(`[render-atlas] ⚠ no page matches --only "${options.only}" (route like /projects/[slug], or a page path)`);
-    log(
-      `[render-atlas] ${jobs.length} captures, ${options.workers} workers → ${path.relative(process.cwd(), outDir)}`,
-    );
+    const allJobs: Job[] = [];
+    const allSkipped: SkippedRoute[] = [];
+    /** Session, données et captures d'une persona. Pages invité : avec la première seulement. */
+    const prepare = async (persona: Persona | undefined, first: boolean) => {
+      if (config.session) {
+        log(`[render-atlas] creating session${persona ? ` (${persona.id})` : ""}…`);
+        const created = await config.session.create(persona);
+        if (stopped) {
+          await revoke(created, persona);
+          throw new Error("capture stopped");
+        }
+        session = created;
+        owner = persona;
+      }
+      const data = (await config.data?.(session, persona)) ?? {};
+      const built = await buildJobs({ config, options, routes, data, session, persona });
+      const jobs = first ? built.jobs : built.jobs.filter((job) => !job.guest);
+      allJobs.push(...jobs);
+      for (const s of built.skipped)
+        if (!allSkipped.some((k) => k.route === s.route && k.reason === s.reason)) allSkipped.push(s);
+      if (!jobs.length && options.only && first)
+        log(`[render-atlas] ⚠ no page matches --only "${options.only}" (route like /projects/[slug], or a page path)`);
+      log(
+        `[render-atlas] ${jobs.length} captures${persona ? ` (${persona.id})` : ""}, ${options.workers} workers → ${path.relative(process.cwd(), outDir)}`,
+      );
+      return { persona, data, jobs };
+    };
+    let current = await prepare(personas[0], true);
+    const { personas: picked, ...rest } = options;
     const makeSummary = (list: PageResult[]): Summary => {
       const results = [...list].sort(
         (a, b) =>
           a.routeKey.localeCompare(b.routeKey) ||
+          (a.persona ?? "").localeCompare(b.persona ?? "") ||
           a.locale.localeCompare(b.locale) ||
           a.viewport.localeCompare(b.viewport),
       );
@@ -214,12 +261,20 @@ export async function runCapture(
         version: 1,
         startedAt: startedAt.toISOString(),
         baseUrl: config.baseUrl,
-        options: { ...options, states: Boolean(options.states), scenarios: options.scenarios },
+        options: {
+          ...rest,
+          states: Boolean(options.states),
+          scenarios: options.scenarios,
+          ...(picked.length ? { personas: picked } : {}),
+        },
+        ...(picked.length
+          ? { personas: personas.map((p) => ({ id: p!.id, label: p!.label ?? p!.id })) }
+          : {}),
         durationMs: Date.now() - startedAt.getTime(),
-        counts: { ok: results.length - failed - loading, failed, loading, skipped: skipped.length },
+        counts: { ok: results.length - failed - loading, failed, loading, skipped: allSkipped.length },
         results,
-        skipped,
-        order: [...new Set(jobs.map((job) => job.routeKey))],
+        skipped: allSkipped,
+        order: [...new Set(allJobs.map((job) => job.routeKey))],
       };
     };
     // Galerie en direct : pages écrites tout de suite, `atlas-data.js` réécrit chaque seconde.
@@ -250,26 +305,39 @@ export async function runCapture(
       }
     }
     browser = await launchBrowser();
-    const common = {
-      browser,
-      config,
-      options,
-      session,
-      data,
-      outDir,
-      log,
-      onResult: (r: PageResult) => done.set(resultKey(r), r),
-    };
-    let results = await runJobs({ ...common, jobs, workers: options.workers });
-    const retry = results.filter(needsRetry);
-    if (retry.length) {
-      log(`[render-atlas] retrying ${retry.length} page(s) with 1 worker`);
-      const retryJobs = jobs.filter((job) =>
-        retry.some((r) => r.url === job.url && r.viewport === job.viewport),
-      );
-      const again = await runJobs({ ...common, jobs: retryJobs, workers: 1 });
-      const retried = new Set(retry);
-      results = [...results.filter((r) => !retried.has(r)), ...again];
+    const results: PageResult[] = [];
+    for (let i = 0; i < personas.length; i++) {
+      if (i > 0) {
+        if (stopped) break;
+        current = await prepare(personas[i], false);
+      }
+      const common = {
+        browser: browser!,
+        config,
+        options,
+        session,
+        data: current.data,
+        persona: current.persona,
+        outDir,
+        log,
+        onResult: (r: PageResult) => done.set(resultKey(r), r),
+      };
+      let mine = await runJobs({ ...common, jobs: current.jobs, workers: options.workers });
+      const retry = mine.filter(needsRetry);
+      if (retry.length && !stopped) {
+        log(`[render-atlas] retrying ${retry.length} page(s) with 1 worker`);
+        const retryJobs = current.jobs.filter((job) =>
+          retry.some((r) => r.url === job.url && r.viewport === job.viewport),
+        );
+        const again = await runJobs({ ...common, jobs: retryJobs, workers: 1 });
+        const retried = new Set(retry);
+        mine = [...mine.filter((r) => !retried.has(r)), ...again];
+      }
+      results.push(...mine);
+      // Persona finie : sa session est révoquée avant la suivante.
+      const finished = session;
+      session = null;
+      if (finished) await revoke(finished, current.persona);
     }
     stopLive();
     const summary = makeSummary(results);

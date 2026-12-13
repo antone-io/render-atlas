@@ -28,6 +28,8 @@ Capture options
   --states-max <n>             new elements per page (default: 40)
   --states-time <s>            time limit per page in seconds (default: 120)
   --scenarios                  play the scenarios of the config (writes blocked)
+  --persona <id>|all           personas (test accounts) of the config, one session each
+                               (comma-separated list allowed; default: the first one)
   --config <file>              config file (default: render-atlas.config.mjs)
   --port <n>                   port of the live gallery (default: 4600, next free one if taken)
   --no-serve                   no gallery server (it runs during the capture, then until Ctrl+C)
@@ -107,6 +109,7 @@ async function ui(flags: Record<string, string>) {
       port: p,
       handle: launcher.handle,
       launcher: true,
+      live: launcher.live,
     }),
   );
   const latest = launcher.reportDir();

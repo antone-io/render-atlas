@@ -1,5 +1,5 @@
 import type { ResolvedConfig } from "../config/load-config.js";
-import type { AtlasRoute, SampleData, Session } from "../config/types.js";
+import type { AtlasRoute, Persona, SampleData, Session } from "../config/types.js";
 import type { CaptureOptions } from "./options.js";
 
 export type Job = {
@@ -11,7 +11,12 @@ export type Job = {
   viewport: string;
   guest: boolean;
   url: string;
+  /** Persona de la session (`personas`) ; absente sans personas. */
+  persona?: string;
 };
+
+/** Dossier de la persona devant les fichiers d'une capture : `[]` sans persona. */
+export const personaDir = (job: Pick<Job, "persona">): string[] => (job.persona ? [job.persona] : []);
 
 export type SkippedRoute = { route: string; reason: string };
 
@@ -24,7 +29,10 @@ export const isDynamic = (segment: string) => segment.startsWith("[") && segment
  * Remplace les segments dynamiques par leurs valeurs. Une seule valeur : le nom du fichier
  * garde le nom du segment (`_slug_`). Plusieurs valeurs (onglets) : chaque valeur a son fichier.
  */
-export async function expandRoute(route: string, resolve: Resolver): Promise<Variant[] | { skip: string }> {
+export async function expandRoute(
+  route: string,
+  resolve: Resolver,
+): Promise<Variant[] | { skip: string }> {
   let variants: Variant[] = [{ values: {}, label: [] }];
   for (const segment of route.split("/").filter(Boolean)) {
     if (!isDynamic(segment)) {
@@ -95,10 +103,58 @@ function normalizeFilter(filter: string): string {
  * Une URL complète est réduite à son chemin.
  */
 export function matchesOnly(route: string, only: string): boolean {
-  const filters = only.split(",").map((f) => f.trim()).filter(Boolean).map(normalizeFilter);
+  const filters = only
+    .split(",")
+    .map((f) => f.trim())
+    .filter(Boolean)
+    .map(normalizeFilter);
   if (!filters.length) return true;
   const path = trimSlash(route);
   return filters.some((f) => (f.endsWith("$") ? path === f.slice(0, -1) : path.includes(f)));
+}
+
+/**
+ * Valeurs des segments d'un modèle de chemin lues dans un chemin réel, ou null s'il ne
+ * correspond pas : `/annotations/[slug]/parametres` + `/annotations/acme/parametres` →
+ * `{ "[slug]": "acme" }`. `prefix` : le modèle peut continuer après le chemin (sous-pages,
+ * `/annotations/[slug]/parametres/general`). Segments attrape-tout (`[...x]`) non gérés.
+ */
+export function matchTemplate(
+  template: string,
+  realPath: string,
+  { prefix = false }: { prefix?: boolean } = {},
+): Record<string, string> | null {
+  const parts = (p: string) => p.split("/").filter(Boolean);
+  const want = parts(template);
+  const got = parts(realPath);
+  if (prefix ? want.length < got.length : want.length !== got.length) return null;
+  const values: Record<string, string> = {};
+  for (const [i, segment] of want.slice(0, got.length).entries()) {
+    const value = got[i]!;
+    if (!isDynamic(segment)) {
+      if (segment !== value) return null;
+      continue;
+    }
+    if (segment.startsWith("[...") || segment.startsWith("[[")) return null;
+    try {
+      values[segment] = decodeURIComponent(value);
+    } catch {
+      return null;
+    }
+  }
+  return values;
+}
+
+/**
+ * Chemins de pages réelles dans `--only` (URL collée ou chemin sans crochets). Sans `$` final :
+ * la page et ses sous-pages, comme un filtre texte ; avec `$` : la page seule.
+ */
+function pagePaths(only: string): Array<{ path: string; exact: boolean }> {
+  return only
+    .split(",")
+    .map((f) => normalizeFilter(f.trim()))
+    .map((f) => ({ path: f.replace(/\$$/, ""), exact: f.endsWith("$") }))
+    .filter(({ path }) => path.startsWith("/") && !path.includes("["));
 }
 
 export async function buildJobs(input: {
@@ -107,10 +163,13 @@ export async function buildJobs(input: {
   routes: AtlasRoute[];
   data: SampleData;
   session: Session | null;
+  persona?: Persona;
 }): Promise<{ jobs: Job[]; skipped: SkippedRoute[] }> {
-  const { config, options, routes, data, session } = input;
+  const { config, options, routes, data, session, persona } = input;
+  const owner = persona ? { persona: persona.id } : {};
   const jobs: Job[] = [];
   const skipped: SkippedRoute[] = [];
+  const pages = pagePaths(options.only);
   for (const { path: route, localized } of routes) {
     // Route canonique qui ne correspond pas : ses pages réelles peuvent correspondre
     // (URL d'une page `/projects/acme` pour la route `/projects/[slug]`).
@@ -122,9 +181,49 @@ export async function buildJobs(input: {
       continue;
     }
     const resolve: Resolver = async (segment) =>
-      (await config.segments?.(segment, { route, data, session })) ?? {
+      (await config.segments?.(segment, { route, data, session, ...(persona ? { persona } : {}) })) ?? {
         skip: `no value for ${segment} (config.segments)`,
       };
+    // Page précise demandée (URL collée), ou une de ses sous-pages : les valeurs viennent de
+    // l'URL, pas de `segments` (qui choisit souvent le premier élément local). Les segments
+    // après l'URL (sous-page dynamique) passent par `segments`.
+    const direct: Array<{ locale: string; values: Record<string, string> }> = [];
+    for (const locale of options.locales) {
+      const template = localeUrl(config.baseUrl, locale, localized?.[locale] ?? route, config);
+      const templatePath = template.slice(config.baseUrl.length) || "/";
+      for (const page of pages) {
+        const values = matchTemplate(templatePath, page.path, { prefix: !page.exact });
+        if (values) direct.push({ locale, values });
+      }
+    }
+    if (direct.length) {
+      for (const { locale, values } of direct) {
+        const variants = await expandRoute(route, async (segment) =>
+          segment in values ? [values[segment]!] : resolve(segment),
+        );
+        if (!Array.isArray(variants)) {
+          skipped.push({ route, reason: variants.skip });
+          continue;
+        }
+        for (const variant of variants) {
+          const routeKey = variant.label.join("/") || "index";
+          const urlPath = fillPath(localized?.[locale] ?? route, variant.values);
+          const url = localeUrl(config.baseUrl, locale, urlPath, config);
+          for (const viewport of options.viewports) {
+            jobs.push({
+              route,
+              routeKey,
+              locale,
+              viewport,
+              guest: config.guestRoutes.includes(route),
+              url,
+              ...owner,
+            });
+          }
+        }
+      }
+      continue;
+    }
     const variants = await expandRoute(route, resolve);
     if (!Array.isArray(variants)) {
       if (routeMatches) skipped.push({ route, reason: variants.skip });
@@ -141,7 +240,15 @@ export async function buildJobs(input: {
           matchesOnly(new URL(url).pathname, options.only);
         if (!pageMatches) continue;
         for (const viewport of options.viewports) {
-          jobs.push({ route, routeKey, locale, viewport, guest: config.guestRoutes.includes(route), url });
+          jobs.push({
+            route,
+            routeKey,
+            locale,
+            viewport,
+            guest: config.guestRoutes.includes(route),
+            url,
+            ...owner,
+          });
         }
       }
     }

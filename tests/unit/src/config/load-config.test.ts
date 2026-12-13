@@ -106,3 +106,26 @@ describe("findConfigFile", () => {
     expect(() => findConfigFile(tmp.dir)).toThrow("No config file found");
   });
 });
+
+describe("resolveConfig personas", () => {
+  const file = "/project/render-atlas.config.mjs";
+  const resolve = (personas: unknown) =>
+    resolveConfig({ baseUrl: "http://app.localhost", routes: [], personas } as AtlasConfig, file);
+
+  it("defaults to an empty list", () => {
+    expect(resolve(undefined).personas).toEqual([]);
+  });
+
+  it("keeps the personas and their free fields", () => {
+    const personas = [{ id: "admin" }, { id: "flow-annuel", label: "Flow", email: "a@b.test" }];
+    expect(resolve(personas).personas).toEqual(personas);
+  });
+
+  it("rejects a non-list, a bad id and a repeated id", () => {
+    expect(() => resolve({ id: "admin" })).toThrow("`personas` must be a list");
+    expect(() => resolve([{ id: "Admin" }])).toThrow("kebab-case");
+    expect(() => resolve([{ id: "a b" }])).toThrow("kebab-case");
+    expect(() => resolve([{}])).toThrow("kebab-case");
+    expect(() => resolve([{ id: "free" }, { id: "free" }])).toThrow('persona "free" is listed twice');
+  });
+});

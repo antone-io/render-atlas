@@ -18,6 +18,8 @@ const MAX_BODY = 16 * 1024;
 /** Délai entre SIGINT (la CLI révoque la session) et SIGKILL. */
 const KILL_AFTER_MS = 10_000;
 const REPORT_LINE = /^\[render-atlas\] report: (.+)$/;
+/** Ligne du début de la capture : `[render-atlas] 12 captures, 4 workers → reports/…`. */
+const LIVE_LINE = /^\[render-atlas\] \d+ captures, \d+ workers → (.+)$/;
 
 /** Erreur rendue au client avec son code HTTP. */
 class HttpError extends Error {
@@ -79,6 +81,10 @@ export function runRequestToFlags(body: unknown): string[] {
       flags.push("--states-time", integer(req.statesTime, "statesTime"));
   }
   if (req.scenarios !== undefined && bool(req.scenarios, "scenarios")) flags.push("--scenarios");
+  if (req.personas !== undefined) {
+    const list = stringList(req.personas, "personas");
+    if (list.length) flags.push("--persona", list.join(","));
+  }
   return flags;
 }
 
@@ -157,8 +163,13 @@ type Run = Omit<RunStatus, "log" | "logStart"> & {
 export type Launcher = {
   /** Répond aux requêtes `/api/` ; rend false pour les autres. */
   handle: (req: http.IncomingMessage, res: http.ServerResponse) => boolean;
-  /** Dossier absolu du rapport servi sous `/atlas/`, null si aucun. */
+  /**
+   * Dossier absolu du rapport servi sous `/atlas/` : celui de la capture en cours dès que ses
+   * données live existent, sinon le dernier rapport fini. Null si aucun.
+   */
   reportDir: () => string | null;
+  /** Une capture tourne : la galerie relit les données chaque seconde. */
+  live: () => boolean;
   info: () => LauncherInfo;
   /** Arrête la capture en cours (SIGINT, puis SIGKILL après 10 s) et attend sa fin. */
   stop: () => Promise<void>;
@@ -182,6 +193,8 @@ export function createLauncher(input: {
   const { config, cwd, cliPath } = input;
   const configFlags = input.configArg ? ["--config", input.configArg] : [];
   let latest = findLatestReport(config.outDir);
+  // Dossier de la capture en cours (absolu), connu dès sa première ligne de log.
+  let liveDir: string | null = null;
   let run: Run | null = null;
   let nextId = 1;
   let exited: Promise<void> = Promise.resolve();
@@ -202,6 +215,7 @@ export function createLauncher(input: {
       locales: config.locales,
       viewports: Object.keys(config.viewports),
       scenarios: Object.keys(config.scenarios).length > 0,
+      personas: config.personas.map((p) => ({ id: p.id, label: p.label ?? p.id })),
       defaults: {
         workers: captureOptions({}, config).workers,
         scale: 2,
@@ -242,6 +256,11 @@ export function createLauncher(input: {
       if (current.lines.length > MAX_LOG) current.lines.splice(0, current.lines.length - MAX_LOG);
       const match = REPORT_LINE.exec(line);
       if (match) current.reportDir = rel(path.resolve(cwd, match[1]!.trim()));
+      const liveMatch = LIVE_LINE.exec(line);
+      if (liveMatch) {
+        liveDir = path.resolve(cwd, liveMatch[1]!.trim());
+        current.reportDir ??= rel(liveDir);
+      }
     };
     // Groupe de processus à part : le Ctrl+C du terminal ne touche pas l'enfant, `stop`
     // lui envoie un seul SIGINT (un second couperait la révocation de la session).
@@ -270,6 +289,7 @@ export function createLauncher(input: {
         }
         const dir = current.reportDir ? path.resolve(cwd, current.reportDir) : null;
         if (dir && existsSync(path.join(dir, "summary.json"))) latest = dir;
+        liveDir = null;
         resolve();
       };
       child.on("error", (error) => {
@@ -330,5 +350,8 @@ export function createLauncher(input: {
     return true;
   }
 
-  return { handle, reportDir: () => latest, info, stop };
+  const running = () => run?.state === "running";
+  const reportDir = () =>
+    running() && liveDir && existsSync(path.join(liveDir, "atlas-data.js")) ? liveDir : latest;
+  return { handle, reportDir, live: running, info, stop };
 }

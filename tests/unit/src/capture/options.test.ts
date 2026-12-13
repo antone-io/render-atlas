@@ -83,3 +83,31 @@ describe("captureOptions", () => {
     expect(() => captureOptions({ workers: "abc" }, config)).toThrow("--workers");
   });
 });
+
+describe("captureOptions --persona", () => {
+  const config = makeConfig({
+    personas: [{ id: "admin" }, { id: "free", label: "Free plan" }, { id: "agence" }],
+  });
+
+  it("picks the first persona by default", () => {
+    expect(captureOptions({}, config).personas).toEqual(["admin"]);
+  });
+
+  it("reads all and a comma list", () => {
+    expect(captureOptions({ persona: "all" }, config).personas).toEqual(["admin", "free", "agence"]);
+    expect(captureOptions({ persona: "agence,free" }, config).personas).toEqual(["agence", "free"]);
+  });
+
+  it("rejects an unknown persona", () => {
+    expect(() => captureOptions({ persona: "root" }, config)).toThrow("--persona: admin, free, agence or all");
+  });
+
+  it("gives no persona and refuses --persona without personas in the config", () => {
+    expect(captureOptions({}, makeConfig()).personas).toEqual([]);
+    expect(() => captureOptions({ persona: "admin" }, makeConfig())).toThrow("no `personas` in the config");
+  });
+
+  it("reads --persona as a value flag", () => {
+    expect(readFlags(["--persona", "all"]).flags).toEqual({ persona: "all" });
+  });
+});

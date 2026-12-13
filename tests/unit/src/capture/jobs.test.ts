@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { buildJobs, expandRoute, fillPath, localeUrl, matchesOnly } from "../../../../src/capture/jobs.js";
+import {
+  buildJobs,
+  expandRoute,
+  fillPath,
+  localeUrl,
+  matchesOnly,
+  matchTemplate,
+  personaDir,
+} from "../../../../src/capture/jobs.js";
 import type { CaptureOptions } from "../../../../src/capture/options.js";
 import type { AtlasConfig, AtlasRoute } from "../../../../src/config/types.js";
 import { makeConfig } from "../../helpers.js";
@@ -25,7 +33,9 @@ describe("expandRoute", () => {
   });
 
   it("returns the skip of the resolver", async () => {
-    expect(await expandRoute("/users/[id]", async () => ({ skip: "no user" }))).toEqual({ skip: "no user" });
+    expect(await expandRoute("/users/[id]", async () => ({ skip: "no user" }))).toEqual({
+      skip: "no user",
+    });
   });
 
   it("skips a segment with an empty list", async () => {
@@ -64,23 +74,31 @@ describe("localeUrl", () => {
   const locales = ["fr", "en"];
 
   it("as-needed: no prefix for the default locale only", () => {
-    expect(localeUrl(base, "fr", "/about", { locales, localePrefix: "as-needed" })).toBe(`${base}/about`);
-    expect(localeUrl(base, "en", "/about", { locales, localePrefix: "as-needed" })).toBe(`${base}/en/about`);
+    expect(localeUrl(base, "fr", "/about", { locales, localePrefix: "as-needed" })).toBe(
+      `${base}/about`,
+    );
+    expect(localeUrl(base, "en", "/about", { locales, localePrefix: "as-needed" })).toBe(
+      `${base}/en/about`,
+    );
   });
 
   it("always: prefix for every locale, no trailing slash on the root", () => {
-    expect(localeUrl(base, "fr", "/about", { locales, localePrefix: "always" })).toBe(`${base}/fr/about`);
+    expect(localeUrl(base, "fr", "/about", { locales, localePrefix: "always" })).toBe(
+      `${base}/fr/about`,
+    );
     expect(localeUrl(base, "fr", "/", { locales, localePrefix: "always" })).toBe(`${base}/fr`);
   });
 
   it("never: no prefix", () => {
-    expect(localeUrl(base, "en", "/about", { locales, localePrefix: "never" })).toBe(`${base}/about`);
+    expect(localeUrl(base, "en", "/about", { locales, localePrefix: "never" })).toBe(
+      `${base}/about`,
+    );
   });
 
   it("never prefixes the locale default", () => {
-    expect(localeUrl(base, "default", "/about", { locales: ["default"], localePrefix: "always" })).toBe(
-      `${base}/about`,
-    );
+    expect(
+      localeUrl(base, "default", "/about", { locales: ["default"], localePrefix: "always" }),
+    ).toBe(`${base}/about`);
   });
 });
 
@@ -110,10 +128,54 @@ describe("matchesOnly", () => {
   });
 });
 
-describe("buildJobs", () => {
-  const options: CaptureOptions = { only: "", locales: ["default"], viewports: ["desktop"], workers: 1, scale: 2, states: null, scenarios: false };
+describe("matchTemplate", () => {
+  it("reads the segment values in a real path", () => {
+    expect(
+      matchTemplate("/annotations/[slug]/parametres", "/annotations/acme-2/parametres/"),
+    ).toEqual({ "[slug]": "acme-2" });
+  });
 
-  async function run(routes: AtlasRoute[], config: Partial<AtlasConfig> = {}, opts: Partial<CaptureOptions> = {}) {
+  it("returns null when a static segment or the length differs", () => {
+    expect(matchTemplate("/annotations/[slug]/parametres", "/annotations/acme/general")).toBeNull();
+    expect(matchTemplate("/annotations/[slug]", "/annotations/acme/parametres")).toBeNull();
+  });
+
+  it("with prefix, matches the sub-pages of the path too", () => {
+    expect(
+      matchTemplate("/annotations/[slug]/parametres/general", "/annotations/acme/parametres", {
+        prefix: true,
+      }),
+    ).toEqual({ "[slug]": "acme" });
+    expect(
+      matchTemplate("/annotations/[slug]/parametres/general", "/annotations/acme/parametres"),
+    ).toBeNull();
+    expect(
+      matchTemplate("/annotations/[slug]", "/annotations/acme/parametres", { prefix: true }),
+    ).toBeNull();
+  });
+
+  it("does not handle catch-all segments", () => {
+    expect(matchTemplate("/docs/[...path]", "/docs/a")).toBeNull();
+  });
+});
+
+describe("buildJobs", () => {
+  const options: CaptureOptions = {
+    only: "",
+    locales: ["default"],
+    viewports: ["desktop"],
+    workers: 1,
+    scale: 2,
+    states: null,
+    scenarios: false,
+    personas: [],
+  };
+
+  async function run(
+    routes: AtlasRoute[],
+    config: Partial<AtlasConfig> = {},
+    opts: Partial<CaptureOptions> = {},
+  ) {
     return buildJobs({
       config: makeConfig(config),
       options: { ...options, ...opts },
@@ -124,7 +186,11 @@ describe("buildJobs", () => {
   }
 
   it("makes one job per route, locale and viewport", async () => {
-    const { jobs } = await run([{ path: "/" }, { path: "/about" }], {}, { viewports: ["desktop", "mobile"] });
+    const { jobs } = await run(
+      [{ path: "/" }, { path: "/about" }],
+      {},
+      { viewports: ["desktop", "mobile"] },
+    );
     expect(jobs.map((j) => `${j.routeKey} ${j.viewport} ${j.url}`)).toEqual([
       "index desktop http://app.localhost/",
       "index mobile http://app.localhost/",
@@ -134,7 +200,9 @@ describe("buildJobs", () => {
   });
 
   it("skips the routes of skipRoutes with their reason", async () => {
-    const { jobs, skipped } = await run([{ path: "/reset" }], { skipRoutes: { "/reset": "token required" } });
+    const { jobs, skipped } = await run([{ path: "/reset" }], {
+      skipRoutes: { "/reset": "token required" },
+    });
     expect(jobs).toEqual([]);
     expect(skipped).toEqual([{ route: "/reset", reason: "token required" }]);
   });
@@ -150,14 +218,19 @@ describe("buildJobs", () => {
   it("skips a dynamic route when segments is absent", async () => {
     const { jobs, skipped } = await run([{ path: "/projects/[slug]" }]);
     expect(jobs).toEqual([]);
-    expect(skipped).toEqual([{ route: "/projects/[slug]", reason: "no value for [slug] (config.segments)" }]);
+    expect(skipped).toEqual([
+      { route: "/projects/[slug]", reason: "no value for [slug] (config.segments)" },
+    ]);
   });
 
   it("fills a dynamic route with segments", async () => {
     const { jobs } = await run([{ path: "/projects/[slug]" }], {
-      segments: (segment, { route }) => (segment === "[slug]" && route === "/projects/[slug]" ? ["alpha"] : undefined),
+      segments: (segment, { route }) =>
+        segment === "[slug]" && route === "/projects/[slug]" ? ["alpha"] : undefined,
     });
-    expect(jobs).toMatchObject([{ routeKey: "projects/_slug_", url: "http://app.localhost/projects/alpha" }]);
+    expect(jobs).toMatchObject([
+      { routeKey: "projects/_slug_", url: "http://app.localhost/projects/alpha" },
+    ]);
   });
 
   it("keeps one job for two routes on the same URL", async () => {
@@ -182,6 +255,44 @@ describe("buildJobs", () => {
     expect(jobs.map((j) => j.route)).toEqual(["/about"]);
   });
 
+  it("captures the page of a pasted URL with the values of the URL", async () => {
+    const { jobs } = await run(
+      [
+        {
+          path: "/sites/[slug]/settings",
+          localized: { en: "/en-sites/[slug]/settings", default: "/annotations/[slug]/parametres" },
+        },
+        { path: "/" },
+      ],
+      { segments: () => ["first-site"] },
+      { only: "http://app.localhost/annotations/visiontech-2/parametres/" },
+    );
+    expect(jobs.map((j) => [j.url, j.routeKey])).toEqual([
+      ["http://app.localhost/annotations/visiontech-2/parametres", "sites/_slug_/settings"],
+    ]);
+  });
+
+  it("captures the sub-pages of a pasted URL, the page alone with a final $", async () => {
+    const routes = [
+      { path: "/annotations/[slug]/parametres" },
+      { path: "/annotations/[slug]/parametres/general" },
+      { path: "/annotations/[slug]/parametres/[tab]" },
+      { path: "/annotations/[slug]" },
+    ];
+    const segments = (s: string) => (s === "[tab]" ? ["members"] : ["first-site"]);
+    const url = "http://app.localhost/annotations/visiontech-2/parametres/";
+    const all = await run(routes, { segments }, { only: url });
+    expect(all.jobs.map((j) => j.url)).toEqual([
+      "http://app.localhost/annotations/visiontech-2/parametres",
+      "http://app.localhost/annotations/visiontech-2/parametres/general",
+      "http://app.localhost/annotations/visiontech-2/parametres/members",
+    ]);
+    const exact = await run(routes, { segments }, { only: `${url}$` });
+    expect(exact.jobs.map((j) => j.url)).toEqual([
+      "http://app.localhost/annotations/visiontech-2/parametres",
+    ]);
+  });
+
   it("matches --only on the real page path of a dynamic route", async () => {
     const { jobs, skipped } = await run(
       [{ path: "/" }, { path: "/projects/[slug]/settings/" }, { path: "/team/[id]" }],
@@ -191,5 +302,46 @@ describe("buildJobs", () => {
     expect(jobs.map((j) => j.url)).toEqual(["http://app.localhost/projects/acme/settings/"]);
     // Route sans valeur qui ne correspond pas au filtre : pas dans la liste des pages sautées.
     expect(skipped).toEqual([]);
+  });
+});
+
+describe("buildJobs with a persona", () => {
+  const options: CaptureOptions = {
+    only: "",
+    locales: ["default"],
+    viewports: ["desktop"],
+    workers: 1,
+    scale: 2,
+    states: null,
+    scenarios: false,
+    personas: ["agence"],
+  };
+
+  it("marks each job with the persona and passes it to segments", async () => {
+    const seen: unknown[] = [];
+    const config = makeConfig({
+      segments: (_segment, context) => {
+        seen.push(context.persona);
+        return ["acme"];
+      },
+    });
+    const persona = { id: "agence", email: "agence@app.test" };
+    const { jobs } = await buildJobs({
+      config,
+      options,
+      routes: [{ path: "/" }, { path: "/projects/[slug]" }],
+      data: {},
+      session: null,
+      persona,
+    });
+    expect(jobs.map((j) => j.persona)).toEqual(["agence", "agence"]);
+    expect(seen).toEqual([persona]);
+    expect(personaDir(jobs[0]!)).toEqual(["agence"]);
+  });
+
+  it("adds no persona field without a persona", async () => {
+    const { jobs } = await buildJobs({ config: makeConfig(), options, routes: [{ path: "/" }], data: {}, session: null });
+    expect(jobs[0]).not.toHaveProperty("persona");
+    expect(personaDir(jobs[0]!)).toEqual([]);
   });
 });

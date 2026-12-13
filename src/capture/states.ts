@@ -32,7 +32,7 @@ import type { Frame, Page } from "playwright";
 
 import type { StatesItem, StatesJson } from "../report/states-types.js";
 import type { StatesNote } from "../report/types.js";
-import type { Job } from "./jobs.js";
+import { personaDir, type Job } from "./jobs.js";
 import { collectElements, type Collected } from "./states/collect.js";
 import { installWriteGuard } from "./scenarios/guard.js";
 import { ATTR, frameBox, frameScopes } from "./states/dom.js";
@@ -60,6 +60,8 @@ export type StatesSettings = {
   allowWrites?: string[];
   /** Parcourt aussi les iframes visibles (config `statesFrames`). Défaut : la page seule. */
   frames?: boolean;
+  /** Étape en cours, pour le log en direct (une page peut prendre deux minutes). */
+  progress?: (message: string) => void;
 };
 
 // Libellés qui annoncent une action destructive : jamais cliqués.
@@ -126,7 +128,7 @@ export async function captureStates(
   let latest: Awaited<ReturnType<typeof collectPage>> = { main: [], variants: [] };
   const mine: Target[] = [];
   const openKey = (el: Collected) =>
-    `${job.locale}|${job.viewport}|${el.key}|${el.text.toLowerCase()}`;
+    `${job.persona ?? ""}|${job.locale}|${job.viewport}|${el.key}|${el.text.toLowerCase()}`;
   const stats = { found: 0, duplicates: 0, truncated: false };
   const register = (el: Collected, frame: Frame) => {
     stats.found++;
@@ -148,7 +150,7 @@ export async function captureStates(
     viewport,
     density: await page.evaluate(() => window.devicePixelRatio).catch(() => 1),
     outDir,
-    dir: path.posix.join("states", job.locale, job.viewport, job.routeKey),
+    dir: path.posix.join("states", ...personaDir(job), job.locale, job.viewport, job.routeKey),
     scopes,
     collect: collectIn,
     register,
@@ -176,9 +178,13 @@ export async function captureStates(
     // Champ en autofocus : le repos ne doit pas montrer le focus.
     await blur(page);
     latest = await collectPage();
+    const say = settings.progress ?? (() => undefined);
+    say(`states: ${latest.main.length} elements found`);
+    let forcedCount = 0;
     for (const { el, frame } of latest.main) {
       const entry = register(el, frame);
       if (!entry) continue;
+      say(`states: element ${++forcedCount} (hover, focus, active)`);
       const target = mine.at(-1)!;
       // Nœud perdu en cours de route (DOM remplacé) : un second essai après remarquage.
       await forcedStates(ctx, target).catch(async () => {
@@ -189,7 +195,9 @@ export async function captureStates(
       });
     }
     // Survols et clics après les états forcés : ils peuvent modifier la page.
-    for (const target of mine.filter((t) => t.el.tooltip)) {
+    const tooltips = mine.filter((t) => t.el.tooltip);
+    if (tooltips.length) say(`states: ${tooltips.length} tooltips`);
+    for (const target of tooltips) {
       if (Date.now() > deadline) break;
       await tooltipState(ctx, target).catch(() => undefined);
     }
@@ -200,12 +208,14 @@ export async function captureStates(
         (t) => !t.el.openable && !t.el.isField && !t.entry.states.tooltip?.file && !t.entry.error,
       )
       .sort((a, b) => rank(a) - rank(b));
-    for (const target of probes) {
+    for (const [i, target] of probes.entries()) {
       if (Date.now() > deadline) {
         stats.truncated = true;
+        say("states: time limit reached");
         break;
       }
       if (target.el.id === "absent") continue;
+      say(`states: click ${i + 1}/${probes.length}`);
       if (target.el.probeClick) store.opened.add(openKey(target.el));
       const clean = await probeState(ctx, target).catch(() => false);
       if (!clean) {
@@ -215,12 +225,15 @@ export async function captureStates(
       }
     }
     // Copie : les items des menus ouverts s'ajoutent à `mine` pendant la boucle.
-    for (const target of mine.filter((t) => t.el.openable)) {
+    const menus = mine.filter((t) => t.el.openable);
+    for (const [i, target] of menus.entries()) {
       if (Date.now() > deadline) {
         stats.truncated = true;
+        say("states: time limit reached");
         break;
       }
       if (target.el.id === "absent") continue;
+      say(`states: menu ${i + 1}/${menus.length}`);
       store.opened.add(openKey(target.el));
       const clean = await openState(ctx, target).catch((error: Error) => {
         target.entry.states.open ??= {
@@ -264,6 +277,7 @@ export async function captureStates(
         text: el.text,
         locale: job.locale,
         viewport: job.viewport,
+        ...(job.persona ? { persona: job.persona } : {}),
         page: pageRef(job),
         occurrences: 1,
         alsoOn: [],
@@ -287,6 +301,7 @@ export async function captureStates(
     ...pageRef(job),
     locale: job.locale,
     viewport: job.viewport,
+    ...(job.persona ? { persona: job.persona } : {}),
     ...stats,
     captured: mine.length,
     ms,

@@ -3,6 +3,7 @@ export type {
   AtlasConfig,
   AtlasRoute,
   AuthState,
+  Persona,
   RoutesContext,
   SampleData,
   SegmentContext,
