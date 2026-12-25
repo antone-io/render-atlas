@@ -1,9 +1,8 @@
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
+import { spawn } from "node:child_process";
 
 import type { Persona, Session, SessionAdapter } from "../config/types.js";
 
-const execFileAsync = promisify(execFile);
+const TIMEOUT_MS = 60_000;
 
 export type TinkerOptions = {
   /** Dossier du back Laravel. */
@@ -21,14 +20,36 @@ export type TinkerOptions = {
   php?: string;
 };
 
+/**
+ * Lance une commande et rend sa sortie. Groupe de processus à part (`detached`) : un second
+ * Ctrl+C, ou le terminal fermé, touche tout le groupe et couperait la révocation en cours.
+ */
+function run(command: string, args: string[], cwd: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, {
+      cwd,
+      timeout: TIMEOUT_MS,
+      detached: process.platform !== "win32",
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.setEncoding("utf8").on("data", (chunk: string) => (stdout += chunk));
+    child.stderr.setEncoding("utf8").on("data", (chunk: string) => (stderr += chunk));
+    child.on("error", reject);
+    child.on("close", (code, signal) => {
+      if (code === 0) return resolve(stdout);
+      const why = signal ? `stopped by ${signal}` : `exit code ${code}`;
+      reject(new Error(`tinker: ${command} failed (${why}) ${stderr.trim().slice(0, 500)}`.trim()));
+    });
+  });
+}
+
 /** Lance du PHP par `php artisan tinker` et lit le JSON entre les marqueurs. */
 export async function runTinker(code: string, options: Pick<TinkerOptions, "backDir" | "marker" | "php">) {
   const marker = options.marker ?? "@@ATLAS@@";
-  const { stdout } = await execFileAsync(options.php ?? "php", ["artisan", "tinker", `--execute=${code}`], {
-    cwd: options.backDir,
-    timeout: 60_000,
-    maxBuffer: 4 * 1024 * 1024,
-  });
+  const args = ["artisan", "tinker", `--execute=${code}`];
+  const stdout = await run(options.php ?? "php", args, options.backDir);
   const escaped = marker.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const match = new RegExp(`${escaped}(.*)${escaped}`, "s").exec(stdout);
   // Jamais afficher stdout : il peut contenir un jeton.
