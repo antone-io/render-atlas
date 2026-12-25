@@ -577,17 +577,3 @@ export function sizeText(
   const shown = item.scale === 1 ? "" : ` (shown at ${item.scale * 100} %)`;
   return `${w} × ${h} px${dpr}${shown}`;
 }
-
-/** URL d'un fichier du rapport (voir libs/report-source). */
-export function fileUrl(file: string): string {
-  return hasEmbeddedData() ? encoded(file) : `/atlas/${encoded(file)}`;
-}
-
-// Même règle que libs/report-source (sans import : ce fichier reste pur, testé hors de Next).
-const encoded = (file: string) => file.split("/").map(encodeURIComponent).join("/");
-function hasEmbeddedData(): boolean {
-  return (
-    typeof window !== "undefined" &&
-    Boolean((window as { __ATLAS_DATA__?: unknown }).__ATLAS_DATA__)
-  );
-}

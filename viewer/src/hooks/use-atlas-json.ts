@@ -2,7 +2,14 @@
 
 import { useEffect, useState } from "react";
 
-import { embeddedData, LIVE_EVENT, setServedLive, startLiveReload } from "@/libs/report-source";
+import {
+  embeddedData,
+  LIVE_EVENT,
+  reportUrl,
+  setServedLive,
+  setServedReport,
+  startLiveReload,
+} from "@/libs/report-source";
 
 /** Relecture en mode servi pendant une capture (`render-atlas ui`). */
 const SERVED_LIVE_MS = 1000;
@@ -15,7 +22,7 @@ export type AtlasJsonState<T> =
 
 /**
  * Lit un JSON du rapport : embarqué (`atlas-data.js`, relu pendant la capture), sinon
- * `/atlas/<file>` (`ui`, dev), relu chaque seconde tant que le serveur répond `x-atlas-live`.
+ * servi (`reportUrl`), relu chaque seconde tant que le serveur répond `x-atlas-live`.
  * Absent : `missing` (`summary.json` pendant une capture : `loading`, il va arriver).
  */
 export function useAtlasJson<T>(file: string): AtlasJsonState<T> {
@@ -37,7 +44,7 @@ export function useAtlasJson<T>(file: string): AtlasJsonState<T> {
       return () => window.removeEventListener(LIVE_EVENT, read);
     }
     const controller = new AbortController();
-    const url = `/atlas/${file}`;
+    const url = reportUrl(file);
     let timer: number | null = null;
     let last: string | null = null;
     const load = () => {
@@ -45,6 +52,7 @@ export function useAtlasJson<T>(file: string): AtlasJsonState<T> {
         .then(async (res) => {
           const live = res.headers.get("x-atlas-live") === "1";
           setServedLive(live);
+          if (res.ok) setServedReport(res.headers.get("x-atlas-report"));
           if (live) timer = window.setTimeout(load, SERVED_LIVE_MS);
           if (res.status === 404) {
             if (last === "") return;

@@ -6,6 +6,7 @@ import type { Summary } from "@core/report/types";
 import { CaptureMenuProvider } from "@/components/capture-menu/capture-menu-provider";
 import { PageContainer } from "@/components/layout/page-container";
 import { PageHeader } from "@/components/layout/page-header";
+import { Callout } from "@/components/ui/callout";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Spinner } from "@/components/ui/spinner";
 import { StatList } from "@/components/ui/stat-list";
@@ -97,6 +98,11 @@ const GalleryContent: FC<ContentProps> = ({ summary }) => {
         }
         actions={<StatList items={summaryStats(summary, items.length)} />}
       />
+      {summary.interrupted && (
+        <Callout tone="warning" title="This capture was stopped before the end.">
+          Only the captures taken before the stop are here.
+        </Callout>
+      )}
       <GalleryToolbar items={items} filters={filters} onChange={setFilters} />
       {visible.length === 0 ? (
         <EmptyState

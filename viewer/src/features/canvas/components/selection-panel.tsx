@@ -8,7 +8,8 @@ import { CopyButton } from "@/components/ui/copy-button";
 import { IconButton } from "@/components/ui/icon-button";
 import { cn } from "@/libs/cn";
 import { FLOATING_PANEL_CLASS } from "@/libs/menu";
-import { fileUrl, sizeText, type CanvasItem } from "../libs/layout";
+import { reportUrl } from "@/libs/report-source";
+import { sizeText, type CanvasItem } from "../libs/layout";
 
 type Props = {
   ref?: Ref<HTMLDivElement>;
@@ -80,7 +81,7 @@ export const SelectionPanel: FC<Props> = ({ ref, item, density, onClose, onFit, 
               variant="secondary"
               size="sm"
               icon={<ImageIcon />}
-              href={fileUrl(item.file)}
+              href={reportUrl(item.file)}
               target="_blank"
               rel="noopener noreferrer"
             >

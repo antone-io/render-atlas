@@ -52,10 +52,10 @@ export function Select<T extends string>({
         />
       </ListboxButton>
       <ListboxOptions
-        anchor={{ to: "bottom start", gap: 4 }}
+        anchor={{ to: "bottom start", gap: 4, padding: 16 }}
         className={cn(
           MENU_PANEL_CLASS,
-          "z-9999 max-h-64 min-w-(--button-width) overflow-y-auto outline-none",
+          "z-9999 max-h-64 max-w-[calc(100vw-2rem)] min-w-(--button-width) overflow-y-auto outline-none",
         )}
       >
         {options.map((option) => (

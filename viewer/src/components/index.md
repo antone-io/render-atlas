@@ -187,14 +187,15 @@ Exemples d'une ligne :
 
 ## Catalogue `components/layout/`
 
-| Composant       | Fichier              | Rôle                                                            | Props clés                                                                                              |
-| --------------- | -------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `AppShell`      | `app-shell.tsx`      | Coque : fond, barre du haut, zone de vue pleine hauteur         | `header`, `children`. Posé une fois dans `app/layout.tsx`                                               |
-| `AtlasNav`      | `atlas-nav.tsx`      | Barre du haut : nom, liens de vue en tuiles, badge Live capture | Aucune. Onglet masqué sans son JSON, Run en mode `ui` seulement, liens absolus en mode `ui` (`/pages/`) |
-| `PageContainer` | `page-container.tsx` | `<main>` des vues de liste : 1600 px max, `gap-6`               | `children`, `className`                                                                                 |
-| `PageHeader`    | `page-header.tsx`    | Titre 24 px, résumé, actions                                    | `title`, `eyebrow`, `icon`, `description`, `actions`                                                    |
-| `Toolbar`       | `toolbar.tsx`        | Barre de filtres                                                | `sticky` (collée sous la barre du haut), `label`, `children`                                            |
-| `ToolbarSpacer` | `toolbar.tsx`        | Pousse la suite à droite                                        | Aucune                                                                                                  |
+| Composant       | Fichier              | Rôle                                                             | Props clés                                                                                                                                  |
+| --------------- | -------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AppShell`      | `app-shell.tsx`      | Coque : fond, barre du haut, zone de vue pleine hauteur          | `header`, `children`. Posé une fois dans `app/layout.tsx`                                                                                   |
+| `AtlasNav`      | `atlas-nav.tsx`      | Barre du haut : nom, liens de vue en tuiles, badge Live capture  | Aucune. Onglet masqué sans son JSON, Run en mode `ui` seulement, liens absolus en mode `ui` (`/pages/`), liens avec la version (`?report=`) |
+| `VersionSelect` | `version-select.tsx` | Choix du rapport affiché, dans la barre du haut (`?report=<id>`) | `history` (`useReportHistory`), `view`, `hrefs`. Navigation vers la même vue, ou Pages sans états ou scénarios                              |
+| `PageContainer` | `page-container.tsx` | `<main>` des vues de liste : 1600 px max, `gap-6`                | `children`, `className`                                                                                                                     |
+| `PageHeader`    | `page-header.tsx`    | Titre 24 px, résumé, actions                                     | `title`, `eyebrow`, `icon`, `description`, `actions`                                                                                        |
+| `Toolbar`       | `toolbar.tsx`        | Barre de filtres                                                 | `sticky` (collée sous la barre du haut), `label`, `children`                                                                                |
+| `ToolbarSpacer` | `toolbar.tsx`        | Pousse la suite à droite                                         | Aucune                                                                                                                                      |
 
 Gabarit d'une vue de liste :
 

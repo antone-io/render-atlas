@@ -1,5 +1,6 @@
 import { memo } from "react";
-import { fileUrl, type CanvasItem } from "../libs/layout";
+import { reportUrl } from "@/libs/report-source";
+import type { CanvasItem } from "../libs/layout";
 import styles from "../canvas.module.css";
 
 type Props = {
@@ -30,7 +31,7 @@ export const CanvasItemBox = memo<Props>(function CanvasItemBox({
       {item.file ? (
         // <img> et non next/image : fichier servi au runtime par le serveur du rapport.
         <img
-          src={fileUrl(item.file)}
+          src={reportUrl(item.file)}
           alt=""
           draggable={false}
           decoding="async"

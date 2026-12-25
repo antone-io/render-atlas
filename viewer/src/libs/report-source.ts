@@ -1,7 +1,10 @@
 /**
- * Source du rapport. Pages écrites dans le dossier du rapport (file:// ou `render-atlas view`) :
- * les JSON sont dans `atlas-data.js` (`window.__ATLAS_DATA__`), car file:// interdit fetch,
- * et les images sont à côté des pages. En `next dev` : JSON et images sous `/atlas/`.
+ * Source du rapport : seul endroit qui connaît ses URLs.
+ * - Pages écrites dans le dossier du rapport (file://) : les JSON sont dans `atlas-data.js`
+ *   (`window.__ATLAS_DATA__`), car file:// interdit fetch, et les images sont à côté des pages.
+ * - Modes servis (`ui`, `view`, galerie live, `next dev`) : JSON et images sous `/atlas/` (rapport
+ *   courant du serveur), ou sous `/reports/<id>/` quand l'URL choisit une version (`?report=<id>`).
+ * Sans import : aussi lu par des fichiers testés par Vitest depuis la racine du dépôt.
  */
 declare global {
   interface Window {
@@ -64,13 +67,51 @@ export function startLiveReload(): void {
   }, LIVE_MS);
 }
 
-/** URL d'un fichier du rapport (capture PNG), chaque segment encodé. */
-export function reportUrl(file: string): string {
-  const encoded = file.split("/").map(encodeURIComponent).join("/");
-  return embeddedData() ? encoded : `/atlas/${encoded}`;
+/** Paramètre d'URL de la version affichée. */
+const REPORT_PARAM = "report";
+
+/**
+ * Version demandée par l'URL, null sans `?report=` : rapport courant du serveur. Un id est un nom
+ * de dossier : une valeur avec un `/`, ou `..`, sortirait de `/reports/`, elle est ignorée.
+ */
+export function reportIdFrom(search: string): string | null {
+  const id = new URLSearchParams(search).get(REPORT_PARAM);
+  return id && !/[/\\]/.test(id) && id !== "." && id !== ".." ? id : null;
 }
 
-/** Lien vers une vue : `states.html` dans le rapport, `/states/` en dev. */
+/** Version affichée. En file://, toujours null : les données sont celles du dossier ouvert. */
+export function currentReportId(): string | null {
+  if (typeof window === "undefined" || embeddedData()) return null;
+  return reportIdFrom(window.location.search);
+}
+
+/** Même lien, avec la version : les vues restent sur le rapport choisi. */
+export function withReport(href: string, id: string | null): string {
+  return id ? `${href}?${REPORT_PARAM}=${encodeURIComponent(id)}` : href;
+}
+
+// Version des données lues sous `/atlas/` (en-tête `x-atlas-report`, id déjà encodé).
+let servedReport: string | null = null;
+
+/** Note la version des données reçues, avant de les afficher. */
+export function setServedReport(encodedId: string | null): void {
+  servedReport = encodedId;
+}
+
+/**
+ * URL d'un fichier du rapport (JSON ou PNG), chaque segment encodé. Sans version dans l'URL, les
+ * JSON suivent le rapport courant, et les images restent sur la version des données affichées :
+ * une autre capture peut devenir le rapport courant pendant que la page est ouverte.
+ */
+export function reportUrl(file: string): string {
+  const encoded = file.split("/").map(encodeURIComponent).join("/");
+  if (embeddedData()) return encoded;
+  const chosen = currentReportId();
+  const id = chosen ? encodeURIComponent(chosen) : file.endsWith(".json") ? null : servedReport;
+  return id ? `/reports/${id}/${encoded}` : `/atlas/${encoded}`;
+}
+
+/** Lien vers une vue : `states.html` dans le rapport, `/states/` en mode servi. */
 export function viewHref(view: ReportView): string {
   if (embeddedData()) return `${view}.html`;
   return view === "index" ? "/" : `/${view}/`;

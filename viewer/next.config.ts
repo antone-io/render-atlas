@@ -25,9 +25,10 @@ export default function config(phase: string): NextConfig {
     allowedDevOrigins: ["127.0.0.1"],
     async rewrites() {
       const server = target.replace(/\/$/, "");
-      // `/api/` : lanceur de `render-atlas ui` (onglet Run en dev).
+      // `/reports/` : versions (`?report=<id>`). `/api/` : leur liste, et le lanceur de `ui`.
       return [
         { source: "/atlas/:path*", destination: `${server}/atlas/:path*` },
+        { source: "/reports/:path*", destination: `${server}/reports/:path*` },
         { source: "/api/:path*", destination: `${server}/api/:path*` },
       ];
     },

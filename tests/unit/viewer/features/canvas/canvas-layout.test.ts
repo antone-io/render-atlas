@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   buildCanvasData,
   cssSize,
-  fileUrl,
   GAP,
   layoutColumn,
   sizeText,
@@ -224,17 +223,13 @@ describe("buildCanvasData", () => {
   });
 });
 
-describe("sizeText and fileUrl", () => {
+describe("sizeText", () => {
   it("describes the CSS size, the density and the enlargement", () => {
     expect(sizeText({ w: 80, h: 40, scale: 2, sized: true }, 2)).toBe(
       "40 × 20 px, density 2 (shown at 200 %)",
     );
     expect(sizeText({ w: 1440, h: 900, scale: 1, sized: true }, 1)).toBe("1440 × 900 px");
     expect(sizeText({ w: 1, h: 1, scale: 1, sized: false }, 1)).toBe("unknown");
-  });
-
-  it("serves report files under /atlas/ with each segment encoded", () => {
-    expect(fileUrl("fr/desktop/a b#1.png")).toBe("/atlas/fr/desktop/a%20b%231.png");
   });
 });
 

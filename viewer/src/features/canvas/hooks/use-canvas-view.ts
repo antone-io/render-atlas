@@ -46,6 +46,8 @@ export type CanvasView = {
   touched: RefObject<boolean>;
 };
 
+/** Largeur libre à côté du panneau de sélection sous laquelle on cadre sur toute la vue. */
+const MIN_FREE_WIDTH = 240;
 const ZOOM_CLASSES = { zs: styles.zs, zr: styles.zr, zh: styles.zh, px: styles.px } as const;
 
 /**
@@ -73,7 +75,9 @@ export function useCanvasView({ viewportRef, worldRef, panelRef, onTap }: Option
     const r = vp.getBoundingClientRect();
     const panel = panelRef.current;
     const cover = panel && !panel.hidden ? r.right - panel.getBoundingClientRect().left + 16 : 0;
-    return { w: Math.max(1, r.width - Math.max(0, cover)), h: r.height };
+    const free = r.width - Math.max(0, cover);
+    // Fenêtre étroite : le panneau couvre presque tout, cadrer à côté donnerait un zoom de 2 %.
+    return { w: Math.max(1, free < MIN_FREE_WIDTH ? r.width : free), h: r.height };
   }, [viewportRef, panelRef]);
 
   const apply = useCallback(() => {
