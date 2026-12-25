@@ -1,4 +1,3 @@
-import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -9,7 +8,8 @@ import { matchesRoutePattern, screenshotFor } from "../config/screenshot.js";
 import type { Persona, SampleData, Session } from "../config/types.js";
 import type { PageResult, SkippedRoute, Summary } from "../report/types.js";
 import { assertLocalUrl } from "../utils/local-url.js";
-import { stamp } from "../utils/stamp.js";
+import { createReportDir } from "../utils/stamp.js";
+import { writeJson } from "../report/read-report.js";
 import { writeAtlasData, writeReportPages, type LiveData } from "../report/write-pages.js";
 import { launchBrowser, makeContext } from "./browser.js";
 import { buildJobs, type Job } from "./jobs.js";
@@ -59,9 +59,11 @@ async function runJobs(input: {
   persona?: Persona;
   outDir: string;
   log: Logger;
-  onResult?: (result: PageResult) => void;
+  onResult: (result: PageResult) => void;
+  /** Capture arrêtée : plus de page suivante, et les pages coupées ne sont pas des échecs. */
+  stopped: () => boolean;
 }): Promise<PageResult[]> {
-  const { browser, jobs, config, options, session, data, persona, outDir, log, onResult } = input;
+  const { browser, jobs, config, options, session, data, persona, outDir, log, onResult, stopped } = input;
   const who = (job: Job) => (job.persona ? `${job.persona} ` : "");
   // Ligne de progression d'une page : le log avance pendant les longues pages (`--states`).
   const progressFor = (job: Job) => (message: string) =>
@@ -135,11 +137,12 @@ async function runJobs(input: {
   const results: PageResult[] = [];
   let next = 0;
   const worker = async () => {
-    while (next < jobs.length) {
+    while (next < jobs.length && !stopped()) {
       const job = jobs[next++]!;
       const result = await capturePage(await contextFor(job), job, outDir, settingsFor(job));
+      if (stopped()) return;
       results.push(result);
-      onResult?.(result);
+      onResult(result);
       const notes = (result.error ?? result.warnings?.join(", ") ?? "") + extraNotes(result);
       log(
         `[${results.length}/${jobs.length}] ${mark(result)} ${who(job)}${job.locale} ${job.viewport} ${job.routeKey} (${(result.ms / 1000).toFixed(1)} s) ${notes}`,
@@ -161,13 +164,17 @@ const needsRetry = (r: PageResult) =>
 /** Intervalle d'écriture de `atlas-data.js` pendant la capture (galerie en direct). */
 const LIVE_MS = 1000;
 
+/** Attente de la fermeture du navigateur à l'arrêt : le lanceur tue la capture après 10 s. */
+const CLOSE_MS = 4000;
+
 const resultKey = (r: PageResult) => `${r.persona ?? ""}|${r.locale}|${r.viewport}|${r.url}`;
 
 export type CaptureRun = { summary: Summary; outDir: string; pages: string[] };
 
 /**
  * Lance toutes les captures et écrit `summary.json`. `onCleanup` reçoit tout de suite la
- * fonction de nettoyage, pour un arrêt propre pendant la capture.
+ * fonction d'arrêt : elle écrit le rapport partiel (`interrupted`), ferme le navigateur et révoque
+ * la session. Après elle, `runCapture` rend ce rapport partiel. Sur une erreur, il est écrit aussi.
  *
  * Personas (`--persona`) : une à la suite de l'autre, chacune avec sa session, créée avant ses
  * captures et révoquée après. Un seul navigateur, un seul rapport (fichiers sous `<persona>/`).
@@ -182,7 +189,8 @@ export async function runCapture(
 ): Promise<CaptureRun> {
   assertLocalUrl(config.baseUrl, config.allowedHosts);
   const startedAt = new Date();
-  const outDir = path.join(config.outDir, stamp(startedAt));
+  // Créé avec la première liste de captures : une session refusée ne laisse pas de dossier vide.
+  let outDir = "";
   // Sans `personas` : un seul tour, sans persona (comportement d'avant).
   const personas: Array<Persona | undefined> = options.personas.length
     ? options.personas.map((id) => {
@@ -195,27 +203,65 @@ export async function runCapture(
   let owner: Persona | undefined;
   let browser: Browser | null = null;
   let stopped = false;
-  const revoke = async (current: Session, persona: Persona | undefined) => {
+  // Création ou révocation en cours : un arrêt au même moment attend sa fin.
+  let sessionWork: Promise<unknown> = Promise.resolve();
+  const revokeNow = async (current: Session, persona: Persona | undefined) => {
     if (!config.session?.revoke) return;
     const revoked = await config.session.revoke(current).catch(() => false);
     const who = persona ? ` (${persona.id})` : "";
     log(revoked ? `[render-atlas] session revoked${who}` : `[render-atlas] ⚠ session not revoked${who}`);
   };
-  const cleanup = async () => {
-    // Arrêt (Ctrl+C) : aucune persona suivante ne démarre.
-    stopped = true;
-    if (browser) await browser.close().catch(() => undefined);
+  const revoke = (current: Session, persona: Persona | undefined) =>
+    (sessionWork = revokeNow(current, persona));
+  const openSession = async (persona: Persona | undefined) => {
+    const created = await config.session!.create(persona);
+    // Arrêt pendant la création : cette session ne servira pas.
+    if (stopped) return revokeNow(created, persona);
+    session = created;
+    owner = persona;
+  };
+  const closeBrowser = async () => {
+    const current = browser;
     browser = null;
+    if (!current) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<void>((resolve) => (timer = setTimeout(resolve, CLOSE_MS)));
+    await Promise.race([current.close().catch(() => undefined), timeout]);
+    clearTimeout(timer);
+  };
+  const closeSession = async () => {
+    await sessionWork.catch(() => undefined);
     const current = session;
     session = null;
     if (current) await revoke(current, owner);
+  };
+  /** Écrit le rapport avec les captures déjà faites. Connue dès la première liste de captures. */
+  let write: ((interrupted: boolean) => CaptureRun) | null = null;
+  let written: CaptureRun | null = null;
+  let closing: Promise<void> | null = null;
+  // Un seul nettoyage : un second appel attend le premier. En même temps, pour tenir dans le délai
+  // du lanceur : une révocation lente n'attend pas le navigateur.
+  const cleanup = () => (closing ??= Promise.all([closeBrowser(), closeSession()]).then(() => undefined));
+  const interrupt = () => {
+    if (written || !write) return;
+    try {
+      written = write(true);
+    } catch (error) {
+      log(`[render-atlas] ✗ interrupted report not written: ${firstLine(error)}`);
+    }
+  };
+  /** Arrêt (Ctrl+C) : aucune page ni persona suivante. Rapport écrit avant tout ce qui attend. */
+  const stop = () => {
+    stopped = true;
+    interrupt();
+    return cleanup();
   };
   let liveTimer: ReturnType<typeof setInterval> | null = null;
   const stopLive = () => {
     if (liveTimer) clearInterval(liveTimer);
     liveTimer = null;
   };
-  onCleanup?.(cleanup);
+  onCleanup?.(stop);
   try {
     const routes =
       typeof config.routes === "function"
@@ -229,18 +275,16 @@ export async function runCapture(
     const allSkipped: SkippedRoute[] = [];
     /** Session, données et captures d'une persona. Pages invité : avec la première seulement. */
     const prepare = async (persona: Persona | undefined, first: boolean) => {
+      if (stopped) throw new Error("capture stopped");
       if (config.session) {
         log(`[render-atlas] creating session${persona ? ` (${persona.id})` : ""}…`);
-        const created = await config.session.create(persona);
-        if (stopped) {
-          await revoke(created, persona);
-          throw new Error("capture stopped");
-        }
-        session = created;
-        owner = persona;
+        await (sessionWork = openSession(persona));
+        if (stopped) throw new Error("capture stopped");
       }
       const data = (await config.data?.(session, persona)) ?? {};
       const built = await buildJobs({ config, options, routes, data, session, persona });
+      if (stopped) throw new Error("capture stopped");
+      outDir ||= createReportDir(config.outDir, startedAt, options.name);
       const jobs = first ? built.jobs : built.jobs.filter((job) => !job.guest);
       allJobs.push(...jobs);
       for (const s of built.skipped)
@@ -253,9 +297,16 @@ export async function runCapture(
       return { persona, data, jobs };
     };
     let current = await prepare(personas[0], true);
-    const { personas: picked, ...rest } = options;
-    const makeSummary = (list: PageResult[]): Summary => {
-      const results = [...list].sort(
+    const { personas: picked, name, ...rest } = options;
+    // Une entrée par page : une page reprise remplace son premier résultat, sauf si la reprise n'a
+    // pas d'image et que le premier en avait une (elle est toujours sur le disque).
+    const done = new Map<string, PageResult>();
+    const keep = (r: PageResult) => {
+      const key = resultKey(r);
+      if (r.file || !done.get(key)?.file) done.set(key, r);
+    };
+    const makeSummary = (interrupted = false): Summary => {
+      const results = [...done.values()].sort(
         (a, b) =>
           a.routeKey.localeCompare(b.routeKey) ||
           (a.persona ?? "").localeCompare(b.persona ?? "") ||
@@ -266,6 +317,8 @@ export async function runCapture(
       const failed = results.filter((r) => !r.ok && !r.loading).length;
       return {
         version: 1,
+        ...(name ? { name } : {}),
+        ...(interrupted ? { interrupted } : {}),
         startedAt: startedAt.toISOString(),
         baseUrl: config.baseUrl,
         options: {
@@ -285,37 +338,77 @@ export async function runCapture(
       };
     };
     // Galerie en direct : pages écrites tout de suite, `atlas-data.js` réécrit chaque seconde.
-    const done = new Map<string, PageResult>();
     const liveData = (): LiveData => ({
-      "summary.json": makeSummary([...done.values()]),
+      "summary.json": makeSummary(),
       ...(options.states ? { "states.json": peekStates(outDir) } : {}),
       ...(options.scenarios ? { "scenarios.json": peekScenarios() } : {}),
     });
+    write = (interrupted) => {
+      stopLive();
+      const summary = makeSummary(interrupted);
+      // Rien de capturé : pas de rapport. La page file:// ouverte cesse seulement de se relire.
+      if (interrupted && !done.size) {
+        if (viewerDir) writeAtlasData(outDir, liveData(), false);
+        log("[render-atlas] stopped before the first capture: no report");
+        return { summary, outDir, pages: [] };
+      }
+      if (options.states) {
+        try {
+          writeStatesJson(outDir);
+          log("[render-atlas] states.json written");
+        } catch (error) {
+          log(`[render-atlas] ✗ states.json not written: ${firstLine(error)}`);
+        }
+      }
+      if (options.scenarios) {
+        try {
+          writeScenariosJson(outDir);
+          log("[render-atlas] scenarios.json written");
+        } catch (error) {
+          log(`[render-atlas] ✗ scenarios.json not written: ${firstLine(error)}`);
+        }
+      }
+      // En dernier : sa présence dit que le rapport est complet.
+      writeJson(path.join(outDir, "summary.json"), summary);
+      if (interrupted)
+        log(
+          `[render-atlas] interrupted: ${done.size} capture(s) of ${allJobs.length} kept\n[render-atlas] report: ${outDir}`,
+        );
+      let pages: string[] = [];
+      if (viewerDir) {
+        try {
+          pages = writeReportPages(outDir, viewerDir);
+        } catch (error) {
+          log(`[render-atlas] ✗ gallery not written: ${firstLine(error)}`);
+        }
+      }
+      return { summary, outDir, pages };
+    };
     if (viewerDir) {
       try {
-        mkdirSync(outDir, { recursive: true });
         for (const page of writeReportPages(outDir, viewerDir, liveData())) {
           log(
             `[render-atlas] ${path.basename(page, ".html").padEnd(9)} ${pathToFileURL(page).href} (live)`,
           );
         }
         await onLive?.(outDir);
-        liveTimer = setInterval(() => {
+        const refresh = () => {
           try {
             writeAtlasData(outDir, liveData(), true);
           } catch {
             // Prochaine écriture dans une seconde.
           }
-        }, LIVE_MS);
+        };
+        if (!stopped) liveTimer = setInterval(refresh, LIVE_MS);
       } catch (error) {
         log(`[render-atlas] ✗ live gallery not written: ${firstLine(error)}`);
       }
     }
-    browser = await launchBrowser();
-    const results: PageResult[] = [];
-    for (let i = 0; i < personas.length; i++) {
+    if (!stopped) browser = await launchBrowser();
+    // Arrêt pendant le lancement : le nettoyage est passé avant ce navigateur.
+    if (stopped) await closeBrowser();
+    for (let i = 0; i < personas.length && !stopped; i++) {
       if (i > 0) {
-        if (stopped) break;
         current = await prepare(personas[i], false);
       }
       const common = {
@@ -327,54 +420,32 @@ export async function runCapture(
         persona: current.persona,
         outDir,
         log,
-        onResult: (r: PageResult) => done.set(resultKey(r), r),
+        onResult: keep,
+        stopped: () => stopped,
       };
-      let mine = await runJobs({ ...common, jobs: current.jobs, workers: options.workers });
+      const mine = await runJobs({ ...common, jobs: current.jobs, workers: options.workers });
       const retry = mine.filter(needsRetry);
       if (retry.length && !stopped) {
         log(`[render-atlas] retrying ${retry.length} page(s) with 1 worker`);
         const retryJobs = current.jobs.filter((job) =>
           retry.some((r) => r.url === job.url && r.viewport === job.viewport),
         );
-        const again = await runJobs({ ...common, jobs: retryJobs, workers: 1 });
-        const retried = new Set(retry);
-        mine = [...mine.filter((r) => !retried.has(r)), ...again];
+        await runJobs({ ...common, jobs: retryJobs, workers: 1 });
       }
-      results.push(...mine);
       // Persona finie : sa session est révoquée avant la suivante.
       const finished = session;
       session = null;
       if (finished) await revoke(finished, current.persona);
     }
-    stopLive();
-    const summary = makeSummary(results);
-    mkdirSync(outDir, { recursive: true });
-    writeFileSync(path.join(outDir, "summary.json"), JSON.stringify(summary, null, 2));
-    if (options.states) {
-      try {
-        writeStatesJson(outDir);
-        log("[render-atlas] states.json written");
-      } catch (error) {
-        log(`[render-atlas] ✗ states.json not written: ${firstLine(error)}`);
-      }
-    }
-    if (options.scenarios) {
-      try {
-        writeScenariosJson(outDir);
-        log("[render-atlas] scenarios.json written");
-      } catch (error) {
-        log(`[render-atlas] ✗ scenarios.json not written: ${firstLine(error)}`);
-      }
-    }
-    let pages: string[] = [];
-    if (viewerDir) {
-      try {
-        pages = writeReportPages(outDir, viewerDir);
-      } catch (error) {
-        log(`[render-atlas] ✗ gallery not written: ${firstLine(error)}`);
-      }
-    }
-    return { summary, outDir, pages };
+    if (!stopped) written = write(false);
+    if (!written) throw new Error("capture stopped");
+    return written;
+  } catch (error) {
+    // Navigateur fermé par l'arrêt : l'erreur en vient, le rapport partiel est déjà écrit.
+    if (stopped && written) return written;
+    stopped = true;
+    interrupt();
+    throw error;
   } finally {
     stopLive();
     await cleanup();

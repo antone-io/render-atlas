@@ -1,6 +1,7 @@
 import os from "node:os";
 
 import type { ResolvedConfig } from "../config/load-config.js";
+import { toSlug } from "../utils/slug.js";
 
 export type CaptureOptions = {
   only: string;
@@ -13,13 +14,15 @@ export type CaptureOptions = {
   scenarios: boolean;
   /** Ids des personas choisies (`--persona`), vide sans `personas` dans la config. */
   personas: string[];
+  /** Nom de la version (`--name`), absent sans nom. */
+  name?: string;
 };
 
 const VALUE_FLAGS = [
   "--only", "--locale", "--viewport", "--workers", "--scale", "--config", "--port", "--states-max", "--states-time",
-  "--persona",
+  "--persona", "--name",
 ];
-const BOOLEAN_FLAGS = ["--states", "--scenarios", "--help", "--no-serve"];
+const BOOLEAN_FLAGS = ["--all", "--states", "--scenarios", "--help", "--no-serve"];
 
 /** Lit `--flag valeur` et `--flag=valeur`. Rend les options et les arguments restants. */
 export function readFlags(argv: string[], valueFlags = VALUE_FLAGS) {
@@ -64,6 +67,22 @@ function pick(
   return list;
 }
 
+/** Au-delà, le nom ne tient plus dans la galerie ni dans un nom de dossier. */
+const MAX_NAME = 80;
+
+/** Vérifie `--name` : il devient un nom de dossier, il lui faut une lettre ou un chiffre. */
+function versionName(value: string): string {
+  const name = value.trim();
+  if (name.length > MAX_NAME) throw new Error(`--name: ${MAX_NAME} characters max`);
+  if (/\p{Cc}/u.test(name)) throw new Error("--name: one line of text");
+  if (!toSlug(name)) throw new Error("--name: at least one letter (a-z) or digit");
+  return name;
+}
+
+/**
+ * Flags → options d'une capture. `--all` : tous les écrans, les états, et les scénarios si la
+ * config en a. Un flag explicite gagne. Langues et personas inchangées : elles multiplient la durée.
+ */
 export function captureOptions(flags: Record<string, string>, config: ResolvedConfig): CaptureOptions {
   const viewportNames = Object.keys(config.viewports);
   const defaultViewport = viewportNames.includes("desktop") ? "desktop" : viewportNames[0]!;
@@ -89,17 +108,18 @@ export function captureOptions(flags: Record<string, string>, config: ResolvedCo
       flag: "--locale",
       field: "locales",
     }),
-    viewports: pick(flags.viewport, defaults.viewports, viewportNames, [defaultViewport], {
+    viewports: pick(flags.viewport || (flags.all && "all"), defaults.viewports, viewportNames, [defaultViewport], {
       flag: "--viewport",
       field: "viewports",
     }),
     workers,
     scale,
-    states: flags.states ? { max: statesMax, timeoutMs: statesTime * 1000 } : null,
-    scenarios: Boolean(flags.scenarios),
+    states: flags.states || flags.all ? { max: statesMax, timeoutMs: statesTime * 1000 } : null,
+    scenarios: Boolean(flags.scenarios || (flags.all && Object.keys(config.scenarios).length)),
     personas: pick(flags.persona, defaults.personas, personaIds, personaIds.slice(0, 1), {
       flag: "--persona",
       field: "personas",
     }),
+    ...(flags.name === undefined ? {} : { name: versionName(flags.name) }),
   };
 }

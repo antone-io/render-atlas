@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -7,15 +7,23 @@ import { personaDir, type Job } from "../../../../src/capture/jobs.js";
 import type { CaptureOptions } from "../../../../src/capture/options.js";
 import { runCapture } from "../../../../src/capture/run.js";
 import type { AtlasConfig, Persona, Session } from "../../../../src/config/types.js";
-import type { Summary } from "../../../../src/report/types.js";
-import { makeConfig, makeTempDir } from "../../helpers.js";
+import type { PageResult, Summary } from "../../../../src/report/types.js";
+import { findLatestReport } from "../../../../src/server/reports.js";
+import { makeConfig, makeTempDir, writeFile } from "../../helpers.js";
 
 // Pas de vrai navigateur : chaque capture est notée dans `events`, dans l'ordre.
 const events: string[] = [];
 let onCapture: (() => Promise<void>) | null = null;
+let onClose: (() => Promise<void>) | null = null;
+let resultOf: ((job: Job) => Partial<PageResult>) | null = null;
 
 vi.mock("../../../../src/capture/browser.js", () => ({
-  launchBrowser: async () => ({ close: async () => undefined }),
+  launchBrowser: async () => ({
+    close: async () => {
+      events.push("browser closed");
+      await onClose?.();
+    },
+  }),
   makeContext: async () => ({ close: async () => undefined }),
 }));
 
@@ -30,6 +38,7 @@ vi.mock("../../../../src/capture/page.js", () => ({
       ok: true,
       warnings: [],
       ms: 1,
+      ...resultOf?.(job),
     };
   },
 }));
@@ -38,6 +47,8 @@ const temps: Array<() => void> = [];
 afterEach(() => {
   events.length = 0;
   onCapture = null;
+  onClose = null;
+  resultOf = null;
   for (const cleanup of temps.splice(0)) cleanup();
 });
 
@@ -104,6 +115,7 @@ describe("runCapture with personas", () => {
       // Pages invité : avec la première persona seulement.
       "capture free /",
       "revoke free",
+      "browser closed",
     ]);
   });
 
@@ -169,6 +181,207 @@ describe("runCapture with screenshotRoutes", () => {
     await runCapture(config, options([]), (line) => lines.push(line));
     expect(lines.filter((l) => l.includes("screenshotRoutes"))).toEqual([
       '[render-atlas] ⚠ screenshotRoutes["/abuot"] matches no route',
+    ]);
+  });
+});
+
+describe("runCapture stopped before the end", () => {
+  const FOUR = [{ path: "/a" }, { path: "/b" }, { path: "/c" }, { path: "/d" }];
+
+  /** Visionneuse minimale : les pages du rapport sont écrites comme en vrai. */
+  function fakeViewer(): string {
+    const { dir, cleanup } = makeTempDir();
+    temps.push(cleanup);
+    for (const page of ["index", "states/index", "scenarios/index", "canvas/index"])
+      writeFile(dir, `${page}.html`, "<html></html>");
+    writeFile(dir, "_next/app.js", "app");
+    return dir;
+  }
+
+  it("keeps the captures already done: summary first, then browser and session", async () => {
+    const config = setup({ routes: FOUR, guestRoutes: [] });
+    let stop: (() => Promise<void>) | null = null;
+    let atClose: Summary | null = null;
+    onClose = async () => {
+      atClose = readSummary(findLatestReport(config.outDir)!);
+    };
+    onCapture = async () => {
+      // Pendant la troisième page : comme avec Ctrl+C, le navigateur se ferme sous elle.
+      if (events.filter((e) => e.startsWith("capture")).length < 3) return;
+      await Promise.all([stop!(), stop!()]);
+      throw new Error("Target page, context or browser has been closed");
+    };
+    const { outDir, summary, pages } = await runCapture(
+      config,
+      { ...options([]), states: { max: 1, timeoutMs: 5000 }, scenarios: true, name: "Été 1" },
+      () => undefined,
+      (fn) => (stop = fn),
+      fakeViewer(),
+    );
+    expect(path.basename(outDir)).toMatch(/^\d{4}-\d\d-\d\d_\d{4}_ete-1$/);
+    const written = readSummary(outDir);
+    expect(written).toEqual(JSON.parse(JSON.stringify(summary)));
+    expect(atClose).toEqual(written);
+    expect(written).toMatchObject({
+      name: "Été 1",
+      interrupted: true,
+      counts: { ok: 2, failed: 0 },
+    });
+    expect(written.options).not.toHaveProperty("name");
+    expect(written.results.map((r) => r.route)).toEqual(["/a", "/b"]);
+    expect(existsSync(path.join(outDir, "states.json"))).toBe(true);
+    expect(existsSync(path.join(outDir, "scenarios.json"))).toBe(true);
+    expect(pages).toHaveLength(4);
+    expect(readFileSync(path.join(outDir, "atlas-data.js"), "utf8")).not.toContain("__live");
+    // Deux arrêts : une seule fermeture, une seule révocation, aucune page de plus.
+    expect(events.filter((e) => /^(capture|revoke|browser)/.test(e))).toEqual([
+      "capture - /a",
+      "capture - /b",
+      "capture - /c",
+      "browser closed",
+      "revoke -",
+    ]);
+  });
+
+  it("revokes the session even when the browser does not close", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const config = setup({ routes: FOUR, guestRoutes: [] });
+      let stop: (() => Promise<void>) | null = null;
+      onClose = () => new Promise(() => undefined);
+      onCapture = async () => {
+        const stopped = stop!();
+        await vi.advanceTimersByTimeAsync(4000);
+        await stopped;
+      };
+      await runCapture(
+        config,
+        options([]),
+        () => undefined,
+        (fn) => (stop = fn),
+      );
+      expect(events).toContain("revoke -");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("writes no report when nothing is captured", async () => {
+    const config = setup({ routes: FOUR, guestRoutes: [] });
+    let stop: (() => Promise<void>) | null = null;
+    onCapture = () => stop!();
+    const { outDir, pages } = await runCapture(
+      config,
+      options([]),
+      () => undefined,
+      (fn) => (stop = fn),
+      fakeViewer(),
+    );
+    expect(existsSync(path.join(outDir, "summary.json"))).toBe(false);
+    expect(pages).toEqual([]);
+    expect(findLatestReport(config.outDir)).toBeNull();
+  });
+
+  it("waits for a session being created, then revokes it", async () => {
+    let stop: (() => Promise<void>) | null = null;
+    let stopped: Promise<void> | null = null;
+    const config = setup({
+      session: {
+        async create() {
+          // Un signal arrive entre deux tours de boucle, jamais au milieu d'un appel.
+          setImmediate(() => (stopped = stop!().then(() => void events.push("stopped"))));
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          events.push("create");
+          return { persona: "-" };
+        },
+        async revoke() {
+          events.push("revoke");
+          return true;
+        },
+      },
+    });
+    await expect(
+      runCapture(
+        config,
+        options([]),
+        () => undefined,
+        (fn) => (stop = fn),
+      ),
+    ).rejects.toThrow("capture stopped");
+    await stopped;
+    expect(events).toEqual(["create", "revoke", "stopped"]);
+    expect(readdirSync(config.outDir)).toEqual([]);
+  });
+
+  it("creates no session when stopped while the routes are read", async () => {
+    let stop: (() => Promise<void>) | null = null;
+    const config = setup({
+      routes: async () => {
+        await stop!();
+        return FOUR;
+      },
+    });
+    await expect(
+      runCapture(
+        config,
+        options([]),
+        () => undefined,
+        (fn) => (stop = fn),
+      ),
+    ).rejects.toThrow("capture stopped");
+    expect(events).toEqual([]);
+  });
+
+  it("keeps the captures when a later persona fails, and throws its error", async () => {
+    const config = setup({
+      personas: [{ id: "admin" }, { id: "free" }],
+      data: (_session, persona) => {
+        if (persona?.id === "free") throw new Error("no data for free");
+        return {};
+      },
+    });
+    await expect(runCapture(config, options(["admin", "free"]), () => undefined)).rejects.toThrow(
+      "no data for free",
+    );
+    const written = readSummary(findLatestReport(config.outDir)!);
+    expect(written.interrupted).toBe(true);
+    expect(written.results.map((r) => r.persona)).toEqual(["admin", "admin"]);
+    expect(events.filter((e) => e.startsWith("revoke"))).toEqual(["revoke admin", "revoke free"]);
+  });
+
+  it("never writes in the directory of another run of the same minute", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 5, 21, 30) });
+    try {
+      const config = setup({ routes: FOUR, guestRoutes: [] });
+      const names = [];
+      for (let i = 0; i < 3; i++) {
+        vi.setSystemTime(Date.now() + 1000);
+        const { outDir, summary } = await runCapture(config, options([]), () => undefined);
+        expect(summary).not.toHaveProperty("interrupted");
+        names.push(path.basename(outDir));
+      }
+      expect(names).toEqual(["2026-12-05_2130", "2026-12-05_2130-2", "2026-12-05_2130-3"]);
+      expect(path.basename(findLatestReport(config.outDir)!)).toBe("2026-12-05_2130-3");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("runCapture: retry", () => {
+  it("keeps the first image when the retry fails without one, takes the retry otherwise", async () => {
+    const config = setup({ routes: [{ path: "/a" }, { path: "/b" }], guestRoutes: [] });
+    const tries: Record<string, number> = {};
+    resultOf = ({ route }) => {
+      tries[route] = (tries[route] ?? 0) + 1;
+      if (tries[route] === 1) return { warnings: ["JS error: first"] };
+      return route === "/a" ? { file: null, ok: false, error: "timeout" } : {};
+    };
+    const { summary } = await runCapture(config, options([]), () => undefined);
+    expect(tries).toEqual({ "/a": 2, "/b": 2 });
+    expect(summary.results.map((r) => [r.file, r.ok, r.warnings])).toEqual([
+      [path.join("default", "desktop", "a.png"), true, ["JS error: first"]],
+      [path.join("default", "desktop", "b.png"), true, []],
     ]);
   });
 });

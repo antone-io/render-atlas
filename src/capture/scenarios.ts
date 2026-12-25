@@ -1,9 +1,9 @@
-import { writeFileSync } from "node:fs";
 import path from "node:path";
 
 import type { Page } from "playwright";
 
 import type { ResolvedConfig } from "../config/load-config.js";
+import { writeJson } from "../report/read-report.js";
 import type {
   ScenarioRecord,
   ScenarioStepRecord,
@@ -165,7 +165,7 @@ export function peekScenarios(): ScenariosReport {
 /** Réunit les scénarios de toutes les pages dans `scenarios.json` et rend son contenu. */
 export function writeScenariosJson(outDir: string): ScenariosReport {
   const data: ScenariosReport = { version: 1, scenarios: [...results.values()] };
-  writeFileSync(path.join(outDir, "scenarios.json"), JSON.stringify(data, null, 2));
+  writeJson(path.join(outDir, "scenarios.json"), data);
   // Prochain run dans le même processus (API) : repart de zéro.
   results.clear();
   return data;

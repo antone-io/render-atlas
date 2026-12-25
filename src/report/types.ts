@@ -41,6 +41,10 @@ export type SkippedRoute = { route: string; reason: string };
 
 export type Summary = {
   version: 1;
+  /** Nom de la version (`--name`), absent sans nom. */
+  name?: string;
+  /** Capture arrêtée avant la fin (Ctrl+C, terminal fermé, erreur) : résultats partiels. */
+  interrupted?: boolean;
   startedAt: string;
   baseUrl: string;
   options: {

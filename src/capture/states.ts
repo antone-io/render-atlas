@@ -25,11 +25,12 @@
  *    breakpoint ») : pas d'états forcés, seulement un clic, une fois par texte, langue et écran sur
  *    le run ; ce qu'ils ouvrent est capturé s'il est nouveau (`shownBy` note le déclencheur).
  */
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import path from "node:path";
 
 import type { Frame, Page } from "playwright";
 
+import { writeJson } from "../report/read-report.js";
 import type { StatesItem, StatesJson } from "../report/states-types.js";
 import type { StatesNote } from "../report/types.js";
 import { personaDir, type Job } from "./jobs.js";
@@ -313,6 +314,6 @@ export async function captureStates(
 export function writeStatesJson(outDir: string): StatesJson {
   const data = takeStates(outDir);
   mkdirSync(outDir, { recursive: true });
-  writeFileSync(path.join(outDir, "states.json"), JSON.stringify(data, null, 2));
+  writeJson(path.join(outDir, "states.json"), data);
   return data;
 }

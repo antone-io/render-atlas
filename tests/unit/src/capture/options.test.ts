@@ -158,3 +158,60 @@ describe("captureOptions with defaults in the config", () => {
     );
   });
 });
+
+describe("captureOptions: --all", () => {
+  const viewports = {
+    desktop: { width: 1440, height: 900 },
+    tablet: { width: 820, height: 1180 },
+    mobile: { width: 390, height: 844 },
+  };
+  const config = makeConfig({
+    locales: ["fr", "en"],
+    viewports,
+    personas: [{ id: "admin" }, { id: "free" }],
+    defaults: { viewports: ["desktop"] },
+    scenarios: { "/": [{ name: "a", title: "A", steps: [] }] },
+  });
+  const all = (argv: string[], from = config) =>
+    captureOptions(readFlags(["--all", ...argv]).flags, from);
+
+  it("takes every viewport, the states and the scenarios, not the locales nor the personas", () => {
+    expect(all([])).toMatchObject({
+      viewports: ["desktop", "tablet", "mobile"],
+      states: { max: 40, timeoutMs: 120_000 },
+      scenarios: true,
+      locales: ["fr"],
+      personas: ["admin"],
+    });
+  });
+
+  it("skips the scenarios when the config has none", () => {
+    expect(all([], makeConfig()).scenarios).toBe(false);
+  });
+
+  it("lets an explicit flag win", () => {
+    const options = all(["--viewport", "mobile", "--locale", "all", "--persona=all", "--states-max=5"]);
+    expect(options).toMatchObject({
+      viewports: ["mobile"],
+      locales: ["fr", "en"],
+      personas: ["admin", "free"],
+      states: { max: 5 },
+    });
+  });
+});
+
+describe("captureOptions: --name", () => {
+  const name = (value: string) => captureOptions({ name: value }, makeConfig()).name;
+
+  it("keeps the text as written, trimmed; no field without the flag", () => {
+    expect(name(" Refonte mobile #2 ")).toBe("Refonte mobile #2");
+    expect(captureOptions({}, makeConfig())).not.toHaveProperty("name");
+  });
+
+  it("refuses a name that is empty, too long or on several lines", () => {
+    expect(() => name("")).toThrow("--name: at least one letter");
+    expect(() => name("../ !")).toThrow("--name: at least one letter");
+    expect(() => name("a".repeat(81))).toThrow("--name: 80 characters max");
+    expect(() => name("a\nb")).toThrow("--name: one line");
+  });
+});

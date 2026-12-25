@@ -33,8 +33,11 @@ export async function launchBrowser(): Promise<Browser> {
   } catch (error) {
     throw new Error("Playwright is missing: run `npm i -D playwright`", { cause: error });
   }
+  // Signaux gérés par la CLI : sinon Playwright quitte le processus dès le navigateur fermé
+  // (SIGINT), avant la révocation de la session.
+  const signals = { handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false };
   try {
-    return await chromium.launch();
+    return await chromium.launch(signals);
   } catch (error) {
     const executablePath = findLocalShell();
     if (!executablePath) {
@@ -42,7 +45,7 @@ export async function launchBrowser(): Promise<Browser> {
         cause: error,
       });
     }
-    return chromium.launch({ executablePath });
+    return chromium.launch({ ...signals, executablePath });
   }
 }
 
