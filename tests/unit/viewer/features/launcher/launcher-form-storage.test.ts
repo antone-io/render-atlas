@@ -35,6 +35,7 @@ describe("launcher form storage", () => {
     const storage = memoryStorage();
     const form = {
       ...initialForm(info),
+      name: "Mobile redesign",
       only: "http://app.localhost/projects/acme",
       children: false,
       locales: ["en", "fr"],

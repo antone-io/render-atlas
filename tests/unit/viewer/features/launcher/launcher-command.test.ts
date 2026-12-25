@@ -5,7 +5,10 @@ import {
   buildCommand,
   shellArg,
 } from "../../../../../viewer/src/features/launcher/libs/command.js";
-import { initialForm } from "../../../../../viewer/src/features/launcher/libs/form.js";
+import {
+  initialForm,
+  wholeAppForm,
+} from "../../../../../viewer/src/features/launcher/libs/form.js";
 
 const info = (over: Partial<LauncherInfo> = {}): LauncherInfo => ({
   version: 1,
@@ -87,6 +90,31 @@ describe("buildCommand --persona", () => {
     );
     expect(buildCommand({ ...form, personas: ["free", "agence"] }, withPersonas)).toBe(
       "render-atlas capture --persona free,agence",
+    );
+  });
+});
+
+describe("buildCommand --name and --all", () => {
+  it("quotes the name, and leaves a blank one out", () => {
+    const form = initialForm(info());
+    expect(buildCommand({ ...form, name: " Mobile redesign " }, info())).toBe(
+      "render-atlas capture --name 'Mobile redesign'",
+    );
+    expect(buildCommand({ ...form, name: " " }, info())).toBe("render-atlas capture");
+  });
+
+  it("writes --all for the whole app, with the other changed options", () => {
+    const form = wholeAppForm(initialForm(info()), info());
+    expect(buildCommand(form, info())).toBe("render-atlas capture --all");
+    expect(buildCommand({ ...form, locales: ["en"], statesMax: "10" }, info())).toBe(
+      "render-atlas capture --all --locale en --states-max 10",
+    );
+  });
+
+  it("writes the long flags as soon as one part is missing", () => {
+    const form = wholeAppForm(initialForm(info()), info());
+    expect(buildCommand({ ...form, scenarios: false }, info())).toBe(
+      "render-atlas capture --viewport all --states",
     );
   });
 });

@@ -6,11 +6,13 @@ import {
   defaultViewports,
   formError,
   initialForm,
+  isWholeApp,
   onlyValue,
   parseScale,
   SCALE_OPTIONS,
   toggleValue,
   toRunRequest,
+  wholeAppForm,
 } from "../../../../../viewer/src/features/launcher/libs/form.js";
 
 const info = (over: Partial<LauncherInfo> = {}): LauncherInfo => ({
@@ -38,6 +40,7 @@ describe("initialForm", () => {
 
   it("prend la première langue, desktop et les défauts du serveur", () => {
     expect(initialForm(info())).toEqual({
+      name: "",
       only: "",
       children: true,
       locales: ["fr"],
@@ -190,5 +193,45 @@ describe("personas du formulaire", () => {
     const form = { ...initialForm(withPersonas), personas: ["admin", "agence"] };
     expect(toRunRequest(form, withPersonas).personas).toEqual(["admin", "agence"]);
     expect(toRunRequest(initialForm(info()), info())).not.toHaveProperty("personas");
+  });
+});
+
+describe("whole app", () => {
+  const form = {
+    ...initialForm(info()),
+    name: "v2",
+    only: "/blog",
+    locales: ["en"],
+    workers: "2",
+  };
+
+  it("takes every page and viewport, states and scenarios, and keeps the rest", () => {
+    expect(wholeAppForm(form, info())).toEqual({
+      ...form,
+      only: "",
+      viewports: ["mobile", "desktop"],
+      states: true,
+      scenarios: true,
+    });
+    expect(wholeAppForm(form, info({ scenarios: false })).scenarios).toBe(false);
+  });
+
+  it("knows when the form already covers it", () => {
+    const whole = wholeAppForm(form, info());
+    expect(isWholeApp(form, info())).toBe(false);
+    expect(isWholeApp(whole, info())).toBe(true);
+    expect(isWholeApp({ ...whole, only: "/blog" }, info())).toBe(false);
+    expect(isWholeApp({ ...whole, viewports: ["mobile"] }, info())).toBe(false);
+    expect(isWholeApp({ ...whole, scenarios: false }, info())).toBe(false);
+  });
+});
+
+describe("version name", () => {
+  it("is sent trimmed, and left out when blank", () => {
+    const form = initialForm(info());
+    expect(toRunRequest({ ...form, name: " Mobile redesign " }, info()).name).toBe(
+      "Mobile redesign",
+    );
+    expect(toRunRequest({ ...form, name: "  " }, info())).not.toHaveProperty("name");
   });
 });

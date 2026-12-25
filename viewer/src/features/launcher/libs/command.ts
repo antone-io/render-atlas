@@ -4,6 +4,7 @@ import {
   defaultLocales,
   defaultPersonas,
   defaultViewports,
+  isWholeApp,
   onlyValue,
   personaIds,
   type LauncherForm,
@@ -32,25 +33,30 @@ function listFlag(selected: string[], known: string[], fallback: string[]): stri
  */
 export function buildCommand(form: LauncherForm, info: LauncherInfo): string {
   const parts = ["render-atlas", "capture"];
+  const name = form.name.trim();
+  if (name) parts.push("--name", shellArg(name));
+  // `--all` remplace les trois flags qu'il réunit : `--viewport all --states --scenarios`.
+  const all = isWholeApp(form, info);
+  if (all) parts.push("--all");
   const only = onlyValue(form);
   if (only) parts.push("--only", shellArg(only));
   const locale = listFlag(form.locales, info.locales, defaultLocales(info));
   if (locale) parts.push("--locale", shellArg(locale));
   const viewport = listFlag(form.viewports, info.viewports, defaultViewports(info));
-  if (viewport) parts.push("--viewport", shellArg(viewport));
+  if (viewport && !all) parts.push("--viewport", shellArg(viewport));
   const workers = form.workers.trim();
   if (workers && workers !== String(info.defaults.workers))
     parts.push("--workers", shellArg(workers));
   if (form.scale !== info.defaults.scale) parts.push("--scale", String(form.scale));
   if (form.states) {
-    parts.push("--states");
+    if (!all) parts.push("--states");
     const max = form.statesMax.trim();
     if (max && max !== String(info.defaults.statesMax)) parts.push("--states-max", shellArg(max));
     const time = form.statesTime.trim();
     if (time && time !== String(info.defaults.statesTime))
       parts.push("--states-time", shellArg(time));
   }
-  if (form.scenarios && info.scenarios) parts.push("--scenarios");
+  if (form.scenarios && info.scenarios && !all) parts.push("--scenarios");
   const persona = listFlag(form.personas, personaIds(info), defaultPersonas(info));
   if (persona) parts.push("--persona", shellArg(persona));
   return parts.join(" ");

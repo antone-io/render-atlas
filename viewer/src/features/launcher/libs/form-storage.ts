@@ -29,6 +29,7 @@ export function restoreForm(info: LauncherInfo, saved: unknown): LauncherForm {
   if (!saved || typeof saved !== "object") return base;
   const s = saved as Record<string, unknown>;
   return {
+    name: asString(s.name, base.name),
     only: asString(s.only, base.only),
     children: typeof s.children === "boolean" ? s.children : base.children,
     locales: pickKnown(s.locales, info.locales, base.locales),

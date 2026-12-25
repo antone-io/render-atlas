@@ -38,7 +38,11 @@ export const LauncherContent: FC<{ info: LauncherInfo }> = ({ info }) => {
   const onRun = () => {
     const problem = formError(form, info);
     setFormProblem(problem);
-    if (!problem) void run.start(toRunRequest(form, info));
+    if (problem) return;
+    // Un nom désigne une seule version : vidé dès que la capture part, il ne nomme pas la suivante.
+    void run.start(toRunRequest(form, info)).then((started) => {
+      if (started) setForm((f) => ({ ...f, name: "" }));
+    });
   };
 
   return (

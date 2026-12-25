@@ -1,4 +1,4 @@
-import { Play } from "lucide-react";
+import { Layers, Play } from "lucide-react";
 import type { FC } from "react";
 import type { LauncherInfo } from "@core/server/launcher-types";
 
@@ -12,10 +12,12 @@ import { Input } from "@/components/ui/input";
 import { SegmentedFilter } from "@/components/ui/segmented-filter";
 
 import {
+  isWholeApp,
   parseScale,
   personaIds,
   SCALE_OPTIONS,
   toggleValue,
+  wholeAppForm,
   type LauncherForm,
 } from "../libs/form";
 
@@ -35,7 +37,22 @@ export const RunForm: FC<Props> = ({ info, form, locked, busy, error, onChange, 
   const set = <K extends keyof LauncherForm>(key: K, value: LauncherForm[K]) =>
     onChange({ ...form, [key]: value });
   return (
-    <Card title="Options" description="Same flags as render-atlas capture.">
+    <Card
+      title="Options"
+      description="Same flags as render-atlas capture."
+      actions={
+        <Button
+          variant="secondary"
+          size="sm"
+          icon={<Layers />}
+          tooltip="Every route and viewport, with states and scenarios"
+          disabled={locked || isWholeApp(form, info)}
+          onClick={() => onChange(wholeAppForm(form, info))}
+        >
+          Whole app
+        </Button>
+      }
+    >
       <form
         className="space-y-5"
         onSubmit={(e) => {
@@ -44,6 +61,19 @@ export const RunForm: FC<Props> = ({ info, form, locked, busy, error, onChange, 
         }}
       >
         <fieldset disabled={locked} className="space-y-5">
+          <Field
+            label="Name"
+            htmlFor="launcher-name"
+            hint="Optional. Helps to find this version in the gallery."
+          >
+            <Input
+              id="launcher-name"
+              placeholder="Mobile redesign"
+              maxLength={80}
+              value={form.name}
+              onChange={(e) => set("name", e.target.value)}
+            />
+          </Field>
           <Field
             label="Routes"
             htmlFor="launcher-only"

@@ -58,15 +58,18 @@ export function useRun(initial: RunStatus | null) {
     };
   }, [running, retry, apply]);
 
-  const start = useCallback(async (request: RunRequest) => {
+  /** Lance une capture ; faux si le serveur l'a refusée. */
+  const start = useCallback(async (request: RunRequest): Promise<boolean> => {
     setBusy(true);
     setError(null);
     try {
       const next = await startRun(request);
       setLog(mergeLog(EMPTY_LOG, next));
       setStatus(next);
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+      return false;
     } finally {
       setBusy(false);
     }

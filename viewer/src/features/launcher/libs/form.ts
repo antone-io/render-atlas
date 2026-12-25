@@ -6,6 +6,8 @@ export const SCALES: Scale[] = [1, 2, 3];
 
 /** État du formulaire. Les nombres restent des chaînes : un champ vide ou en cours de saisie reste éditable. */
 export type LauncherForm = {
+  /** Nom de la version (`--name`), vide : la date seule. */
+  name: string;
   only: string;
   /** Pages enfants des chemins de `only` comprises (défaut). Décoché : la page seule (`$` final). */
   children: boolean;
@@ -66,6 +68,7 @@ export function parseScale(value: string): Scale {
 
 export function initialForm(info: LauncherInfo): LauncherForm {
   return {
+    name: "",
     only: "",
     children: true,
     locales: defaultLocales(info),
@@ -78,6 +81,30 @@ export function initialForm(info: LauncherInfo): LauncherForm {
     scenarios: false,
     personas: defaultPersonas(info),
   };
+}
+
+/**
+ * Toute l'application, comme `--all` : toutes les pages, tous les écrans, états et scénarios.
+ * Langues et comptes restent ceux du formulaire : chacun multiplie la durée de la capture.
+ */
+export function wholeAppForm(form: LauncherForm, info: LauncherInfo): LauncherForm {
+  return {
+    ...form,
+    only: "",
+    viewports: [...info.viewports],
+    states: true,
+    scenarios: info.scenarios,
+  };
+}
+
+/** Le formulaire couvre déjà toute l'application (`--all`). */
+export function isWholeApp(form: LauncherForm, info: LauncherInfo): boolean {
+  return (
+    !form.only.trim() &&
+    form.viewports.length === info.viewports.length &&
+    form.states &&
+    form.scenarios === info.scenarios
+  );
 }
 
 /**
@@ -133,6 +160,8 @@ export function toRunRequest(form: LauncherForm, info: LauncherInfo): RunRequest
     workers: Number(form.workers),
     scale: form.scale,
   };
+  const name = form.name.trim();
+  if (name) request.name = name;
   const only = onlyValue(form);
   if (only) request.only = only;
   if (form.states) {
