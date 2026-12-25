@@ -21,6 +21,8 @@ export type RunRequest = {
   scenarios?: boolean;
   /** Ids des personas (`--persona`). */
   personas?: string[];
+  /** Nom de la version (`--name`), ajouté au dossier du rapport. */
+  name?: string;
 };
 
 export type RunState = "running" | "done" | "failed" | "stopped";

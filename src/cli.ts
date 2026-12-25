@@ -6,9 +6,11 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { captureOptions, readFlags } from "./capture/options.js";
 import { runCapture } from "./capture/run.js";
 import { loadConfig } from "./config/load-config.js";
+import { recoverReport } from "./report/read-report.js";
 import { writeReportPages } from "./report/write-pages.js";
 import { createLauncher } from "./server/launcher.js";
-import { findLatestReport, startViewServer } from "./server/view-server.js";
+import { findLatestReport, isReport } from "./server/reports.js";
+import { startViewServer } from "./server/view-server.js";
 
 const HELP = `render-atlas: full-page screenshots of every route of a local app
 
@@ -18,7 +20,14 @@ Usage
   render-atlas report [report-dir]     write the gallery pages again (index.html, canvas.html…)
   render-atlas ui                      launcher page: pick options, run a capture, open its gallery
 
+Every capture is kept in its own directory: the gallery opens any of them. Ctrl+C during a
+capture keeps the pages already captured.
+
 Capture options
+  --all                        the whole app: every viewport, interaction states, and the scenarios
+                               of the config (same as --viewport all --states --scenarios; a flag
+                               wins: --all --viewport mobile). Even wider: --locale all --persona all
+  --name <text>                name of this version, added to its directory (80 characters max)
   --only <text>|<route>$[,…]   routes or page paths containing <text> (a URL works), or exactly <route>
   --locale <code>|all          locales from the config (default: the first one)
   --viewport <name>|all        viewports from the config (default: desktop)
@@ -54,13 +63,13 @@ async function reportDirFrom(
     if (!reportDir)
       throw new Error(`No report in ${config.outDir}: run \`render-atlas capture\` first`);
   }
-  if (!existsSync(path.join(reportDir, "summary.json")))
-    throw new Error(`No summary.json in ${reportDir}`);
+  if (!isReport(reportDir)) throw new Error(`No readable report (summary.json) in ${reportDir}`);
   return reportDir;
 }
 
 async function report(flags: Record<string, string>, dir: string | undefined) {
   const reportDir = await reportDirFrom(flags, dir);
+  recoverReport(reportDir);
   for (const page of writeReportPages(reportDir, viewerDir)) {
     log(`[render-atlas] ${path.basename(page, ".html").padEnd(9)} ${pathToFileURL(page).href}`);
   }
@@ -81,11 +90,35 @@ async function listenFrom<T>(
   throw new Error(`ports ${port}-${port + 9} are taken`);
 }
 
-/** Serveur de la galerie d'un rapport : `port`, sinon le suivant libre. */
-async function serve(reportDir: string, port: number): Promise<number> {
-  return (
-    await listenFrom(port, (p) => startViewServer({ reportDir, viewerDir: reportDir, port: p }))
-  ).port;
+/**
+ * Galerie d'un rapport, avec la visionneuse du paquet : `port`, sinon le suivant libre.
+ * Versions proposées : les rapports du même dossier parent (`outDir`, ou celui du dossier donné).
+ */
+async function serve(reportDir: string, port: number, live?: () => boolean): Promise<string> {
+  const listening = await listenFrom(port, (p) =>
+    startViewServer({ reportDir, outDir: path.dirname(reportDir), viewerDir, port: p, live }),
+  );
+  return `http://127.0.0.1:${listening.port}/`;
+}
+
+const STOP_SIGNALS = { SIGINT: 130, SIGTERM: 143, SIGHUP: 129 };
+
+/**
+ * Arrêt propre sur Ctrl+C, `kill` et terminal fermé (SIGHUP). Un second signal est ignoré : il
+ * couperait la révocation de la session.
+ */
+function onStopSignal(stop: () => Promise<void>): void {
+  // Terminal fermé : écrire un log échoue, ce qui ne doit pas arrêter le nettoyage.
+  for (const stream of [process.stdout, process.stderr]) stream.on("error", () => undefined);
+  let stopping = false;
+  for (const [signal, code] of Object.entries(STOP_SIGNALS))
+    process.on(signal, () => {
+      if (stopping) return;
+      stopping = true;
+      void stop()
+        .catch(() => undefined)
+        .finally(() => process.exit(code));
+    });
 }
 
 /** Lanceur : page `/` de la visionneuse du paquet, captures dans un processus enfant. */
@@ -105,11 +138,13 @@ async function ui(flags: Record<string, string>) {
   const { port, server } = await listenFrom(Number(flags.port ?? 4600), (p) =>
     startViewServer({
       reportDir: launcher.reportDir,
+      outDir: config.outDir,
       viewerDir,
       port: p,
       handle: launcher.handle,
       launcher: true,
       live: launcher.live,
+      liveDir: launcher.liveDir,
     }),
   );
   const latest = launcher.reportDir();
@@ -119,28 +154,29 @@ async function ui(flags: Record<string, string>) {
   );
   log("[render-atlas] Ctrl+C to stop");
   // Capture en cours arrêtée d'abord : elle révoque sa session avant la fin du serveur.
-  let closing = false;
-  const shutdown = () => {
-    if (closing) return;
-    closing = true;
+  onStopSignal(async () => {
     log("[render-atlas] stopping…");
-    void launcher.stop().finally(() => {
-      server.close();
-      process.exit(130);
-    });
-  };
-  process.on("SIGINT", shutdown);
-  process.on("SIGTERM", shutdown);
+    await launcher.stop();
+    server.close();
+  });
 }
 
 async function view(flags: Record<string, string>, dir: string | undefined) {
   const reportDir = await reportDirFrom(flags, dir);
-  // Rapport d'avant les pages HTML, ou paquet mis à jour : pages réécrites.
-  writeReportPages(reportDir, viewerDir);
-  const port = await serve(reportDir, Number(flags.port ?? 4600));
-  log(
-    `[render-atlas] gallery: http://127.0.0.1:${port}/ (${path.relative(process.cwd(), reportDir) || "."})`,
-  );
+  if (!existsSync(path.join(viewerDir, "index.html")))
+    throw new Error(`Viewer is missing in ${viewerDir}: build the package`);
+  // Pages file:// d'un rapport fini, remises à jour (ancien paquet). Sans summary.json, une autre
+  // capture y écrit peut-être encore : lecture seule.
+  if (existsSync(path.join(reportDir, "summary.json"))) {
+    try {
+      writeReportPages(reportDir, viewerDir);
+    } catch (error) {
+      log(`[render-atlas] ✗ file:// pages not updated: ${(error as Error).message}`);
+    }
+  }
+  const url = await serve(reportDir, Number(flags.port ?? 4600));
+  log(`[render-atlas] gallery: ${url} (${path.relative(process.cwd(), reportDir) || "."})`);
+  log(`[render-atlas] canvas:  ${url}canvas/`);
   log("[render-atlas] Ctrl+C to stop");
 }
 
@@ -148,8 +184,12 @@ async function capture(flags: Record<string, string>) {
   const config = await loadConfig(process.cwd(), flags.config);
   const options = captureOptions(flags, config);
   let cleanup: (() => Promise<void>) | null = null;
-  process.once("SIGINT", () => {
-    void (cleanup?.() ?? Promise.resolve()).finally(() => process.exit(130));
+  let live = true;
+  let stopping = false;
+  onStopSignal(async () => {
+    stopping = true;
+    if (live) log("[render-atlas] stopping…");
+    await cleanup?.();
   });
   // Galerie servie dès les premières pages écrites, puis jusqu'à Ctrl+C (sauf --no-serve).
   let served: string | null = null;
@@ -157,21 +197,27 @@ async function capture(flags: Record<string, string>) {
     ? undefined
     : async (outDir: string) => {
         try {
-          const port = await serve(outDir, Number(flags.port ?? 4600));
-          served = `http://127.0.0.1:${port}/`;
-          log(`[render-atlas] gallery   ${served} (live) · canvas: ${served}canvas.html`);
+          served = await serve(outDir, Number(flags.port ?? 4600), () => live);
+          log(`[render-atlas] gallery   ${served} (live) · canvas: ${served}canvas/`);
         } catch (error) {
           log(`[render-atlas] ✗ gallery server not started: ${(error as Error).message}`);
         }
       };
-  const { summary, outDir, pages } = await runCapture(
+  const run = await runCapture(
     config,
     options,
     log,
     (fn) => (cleanup = fn),
     viewerDir,
     onLive,
-  );
+  ).catch((error: unknown) => {
+    // Arrêt demandé : l'erreur en vient, et la fin du nettoyage quitte le processus.
+    if (stopping) return null;
+    throw error;
+  });
+  live = false;
+  if (!run || stopping) return;
+  const { summary, outDir, pages } = run;
   const { counts } = summary;
   log(
     `\n[render-atlas] ${counts.ok} ok, ${counts.failed} failed, ${counts.loading} loading, ${counts.skipped} skipped, ${Math.round(summary.durationMs / 1000)} s`,
@@ -186,7 +232,7 @@ async function capture(flags: Record<string, string>) {
   for (const page of pages)
     log(`[render-atlas] ${path.basename(page, ".html").padEnd(9)} ${pathToFileURL(page).href}`);
   process.exitCode = counts.failed || counts.loading ? 1 : 0;
-  if (served) log(`[render-atlas] gallery   ${served} · Ctrl+C to stop`);
+  if (served) log(`[render-atlas] gallery   ${served} · canvas: ${served}canvas/ · Ctrl+C to stop`);
 }
 
 async function main() {

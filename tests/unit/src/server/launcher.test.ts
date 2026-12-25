@@ -9,6 +9,7 @@ import {
   runRequestToFlags,
   type Launcher,
 } from "../../../../src/server/launcher.js";
+import type { ReportHistory } from "../../../../src/report/history-types.js";
 import type { LauncherInfo, RunStatus } from "../../../../src/server/launcher-types.js";
 import { startViewServer } from "../../../../src/server/view-server.js";
 import { makeConfig, makeTempDir, writeFile } from "../../helpers.js";
@@ -82,6 +83,14 @@ describe("runRequestToFlags", () => {
   });
 });
 
+describe("runRequestToFlags: name", () => {
+  it("turns name into --name, and ignores an empty one", () => {
+    expect(runRequestToFlags({ name: "Refonte mobile" })).toEqual(["--name", "Refonte mobile"]);
+    expect(runRequestToFlags({ name: "" })).toEqual([]);
+    expect(() => runRequestToFlags({ name: 3 })).toThrow("name");
+  });
+});
+
 describe("commandLine", () => {
   it("quotes the values that the shell would read", () => {
     expect(commandLine(["--states", "--locale", "all"])).toBe(
@@ -108,9 +117,20 @@ if (args.includes("slow")) {
   // Capture en cours : données live écrites, pas encore de summary.json.
   const dir = path.join(process.cwd(), "reports", "2026-12-08_11-00-00");
   mkdirSync(dir, { recursive: true });
-  writeFileSync(path.join(dir, "atlas-data.js"), "window.__ATLAS_DATA__ = " + JSON.stringify({ "summary.json": { run: "live" }, __live: true }) + ";");
-  process.on("SIGINT", () => process.exit(130));
+  writeFileSync(path.join(dir, "atlas-data.js"), "window.__ATLAS_DATA__ = " + JSON.stringify({ "summary.json": { run: "live", results: [] }, __live: true }) + ";");
+  // Arrêt propre : le rapport partiel est écrit.
+  process.on("SIGINT", () => {
+    writeFileSync(path.join(dir, "summary.json"), JSON.stringify({ run: "stopped", interrupted: true, results: [{ file: "a.png" }] }));
+    process.exit(130);
+  });
   console.log("[render-atlas] 1 captures, 4 workers → reports/2026-12-08_11-00-00");
+  setInterval(() => {}, 1000);
+} else if (args.includes("live-persona")) {
+  const dir = path.join(process.cwd(), "reports", "2026-12-08_12-00-00");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, "atlas-data.js"), "window.__ATLAS_DATA__ = " + JSON.stringify({ "summary.json": { run: "persona", results: [{ file: "a.png" }] }, __live: true }) + ";");
+  process.on("SIGINT", () => process.exit(130));
+  console.log("[render-atlas] 1 captures (admin), 4 workers → reports/2026-12-08_12-00-00");
   setInterval(() => {}, 1000);
 } else if (args.includes("fail")) {
   console.error("[render-atlas] ✗ boom");
@@ -118,7 +138,7 @@ if (args.includes("slow")) {
 } else {
   const dir = path.join(process.cwd(), "reports", "2026-12-08_10-00-00");
   mkdirSync(dir, { recursive: true });
-  writeFileSync(path.join(dir, "summary.json"), JSON.stringify({ run: "new" }));
+  writeFileSync(path.join(dir, "summary.json"), JSON.stringify({ run: "new", results: [] }));
   console.error("a line on stderr");
   console.log("[render-atlas] report: " + dir);
 }
@@ -133,7 +153,11 @@ describe("launcher server", () => {
   const terminal: string[] = [];
 
   beforeAll(async () => {
-    writeFile(tmp.dir, "reports/2026-12-01_10-00-00/summary.json", JSON.stringify({ run: "old" }));
+    writeFile(
+      tmp.dir,
+      "reports/2026-12-01_10-00-00/summary.json",
+      JSON.stringify({ run: "old", results: [] }),
+    );
     writeFile(tmp.dir, "viewer/index.html", "<h1>pages</h1>");
     writeFile(tmp.dir, "viewer/run/index.html", "<h1>launcher</h1>");
     writeFile(tmp.dir, "viewer/_next/app.js", "app");
@@ -152,11 +176,13 @@ describe("launcher server", () => {
     });
     server = await startViewServer({
       reportDir: launcher.reportDir,
+      outDir: path.join(tmp.dir, "reports"),
       viewerDir: path.join(tmp.dir, "viewer"),
       port: 0,
       handle: launcher.handle,
       launcher: true,
       live: launcher.live,
+      liveDir: launcher.liveDir,
     });
     const address = server.address();
     if (!address || typeof address === "string") throw new Error("no port");
@@ -245,6 +271,7 @@ describe("launcher server", () => {
     expect(res.status).toBe(400);
     expect(res.json()).toEqual({ error: "--locale: fr, en or all" });
     expect((await post("/api/run", { scale: 4 })).status).toBe(400);
+    expect((await post("/api/run", { name: "!!!" })).status).toBe(400);
   });
 
   it("gives the launcher info, with the latest report", async () => {
@@ -276,7 +303,7 @@ describe("launcher server", () => {
     expect((await request("/pages/_next/app.js")).body).toBe("app");
     expect((await request("/atlas-data.js")).status).toBe(404);
     expect((await request("/pages/atlas-data.js")).status).toBe(404);
-    expect((await request("/atlas/summary.json")).json()).toEqual({ run: "old" });
+    expect((await request("/atlas/summary.json")).json()).toMatchObject({ run: "old" });
   });
 
   it("runs a capture: log, report line, done, then /atlas/ serves the new report", async () => {
@@ -300,23 +327,55 @@ describe("launcher server", () => {
     const tail = (await request("/api/run?since=2")).json() as RunStatus;
     expect(tail).toMatchObject({ logStart: 2, logTotal: 3 });
     expect(tail.log).toHaveLength(1);
-    expect((await request("/atlas/summary.json")).json()).toEqual({ run: "new" });
+    expect((await request("/atlas/summary.json")).json()).toMatchObject({ run: "new" });
   });
 
-  it("serves the running capture under /atlas/ with x-atlas-live, then the last finished report", async () => {
+  it("serves the running capture under /atlas/ with x-atlas-live, then keeps the stopped report", async () => {
     await post("/api/run", { only: "live" });
     const run = await waitFor((r) => r.log.some((l) => l.includes("captures")));
     expect(run.reportDir).toBe(path.join("reports", "2026-12-08_11-00-00"));
     expect(launcher.live()).toBe(true);
     const during = await request("/atlas/summary.json");
-    expect(during.json()).toEqual({ run: "live" });
+    expect(during.json()).toMatchObject({ run: "live" });
     expect(during.headers["x-atlas-live"]).toBe("1");
     await post("/api/stop", {});
     await waitFor((r) => r.state === "stopped");
     expect(launcher.live()).toBe(false);
     const after = await request("/atlas/summary.json");
     expect(after.headers["x-atlas-live"]).toBeUndefined();
-    expect(after.json()).toEqual({ run: "new" });
+    expect(after.json()).toMatchObject({ run: "stopped" });
+    const history = (await request("/api/reports")).json() as ReportHistory;
+    expect(history.current).toBe("2026-12-08_11-00-00");
+    expect(history.reports[0]).toMatchObject({ id: history.current, interrupted: true });
+    expect(history.reports).toHaveLength(3);
+  });
+
+  it("serves the running capture of a persona too", async () => {
+    await post("/api/run", { only: "live-persona" });
+    await waitFor((r) => r.log.some((l) => l.includes("captures")));
+    const during = await request("/atlas/summary.json");
+    expect(during.json()).toMatchObject({ run: "persona" });
+    expect(during.headers["x-atlas-report"]).toBe("2026-12-08_12-00-00");
+    await post("/api/stop", {});
+    await waitFor((r) => r.state === "stopped");
+  });
+
+  it("does not mark the last report live while a new capture starts", async () => {
+    await post("/api/run", { only: "slow" });
+    await waitFor((r) => r.log.some((l) => l.includes("waiting")));
+    // Rapport d'une capture tuée (sans summary.json) : le cas le plus proche d'une capture en cours.
+    const history = (await request("/api/reports")).json() as ReportHistory;
+    expect(history.current).toBe("2026-12-08_12-00-00");
+    expect(history.reports.filter((r) => r.live)).toEqual([]);
+    const file = await request(`/reports/${history.current}/summary.json`);
+    expect(file.status).toBe(200);
+    expect(file.headers["x-atlas-live"]).toBeUndefined();
+    // `/atlas/` suit la capture : la galerie continue de le relire.
+    const current = await request("/atlas/summary.json");
+    expect(current.headers["x-atlas-live"]).toBe("1");
+    expect(current.json()).toMatchObject({ interrupted: true });
+    await post("/api/stop", {});
+    await waitFor((r) => r.state === "stopped");
   });
 
   it("marks a failed capture", async () => {

@@ -1,15 +1,16 @@
+import { mkdirSync, readdirSync, readlinkSync, symlinkSync } from "node:fs";
 import http from "node:http";
 import path from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
-  findLatestReport,
+  galleryPath,
   launcherPath,
-  readLiveData,
   resolveInside,
   startViewServer,
 } from "../../../../src/server/view-server.js";
+import type { ReportHistory } from "../../../../src/report/history-types.js";
 import { makeTempDir, writeFile } from "../../helpers.js";
 
 // Arbo partagée : un secret à côté des dossiers servis, pour vérifier qu'il ne sort jamais.
@@ -24,23 +25,13 @@ beforeAll(() => {
   writeFile(viewerDir, "route.html", "<h1>route</h1>");
   writeFile(viewerDir, "atlas-data.js", "window.__ATLAS_DATA__ = {};");
   writeFile(viewerDir, "docs/index.html", "<h1>docs</h1>");
-  writeFile(outDir, "2026-12-04_10-00-00/summary.json", "{}");
-  writeFile(outDir, "2026-12-06_10-00-00/notes.txt", "no summary here");
+  writeFile(viewerDir, "canvas/index.html", "<h1>canvas</h1>");
+  writeFile(viewerDir, "run/index.html", "<h1>launcher</h1>");
+  writeFile(viewerDir, "_next/app.js", "app");
   writeFile(reportDir, "summary.json", JSON.stringify({ version: 1 }));
 });
 
 afterAll(() => tmp.cleanup());
-
-describe("readLiveData", () => {
-  it("reads the data of atlas-data.js, null when the file is missing or broken", () => {
-    const dir = path.join(tmp.dir, "live-read");
-    writeFile(dir, "atlas-data.js", 'window.__ATLAS_DATA__ = {"summary.json":{"version":1}};\n');
-    expect(readLiveData(dir)).toEqual({ "summary.json": { version: 1 } });
-    expect(readLiveData(path.join(tmp.dir, "nowhere"))).toBeNull();
-    writeFile(dir, "atlas-data.js", "window.__ATLAS_DATA__ = {broken");
-    expect(readLiveData(dir)).toBeNull();
-  });
-});
 
 describe("resolveInside", () => {
   it("returns a file of the folder", () => {
@@ -64,6 +55,13 @@ describe("resolveInside", () => {
     expect(resolveInside(viewerDir, "/../secret.txt")).toBeNull();
     expect(resolveInside(viewerDir, "/%2e%2e/secret.txt")).toBeNull();
     expect(resolveInside(viewerDir, "/..%2fsecret.txt")).toBeNull();
+  });
+
+  it("never follows a link out of the folder", () => {
+    const dir = path.join(tmp.dir, "links");
+    mkdirSync(dir);
+    symlinkSync(path.join(tmp.dir, "secret.txt"), path.join(dir, "leak.json"));
+    expect(resolveInside(dir, "/leak.json")).toBeNull();
   });
 
   it("returns null for a bad encoding", () => {
@@ -91,13 +89,16 @@ describe("launcherPath", () => {
   });
 });
 
-describe("findLatestReport", () => {
-  it("returns the last folder that has a summary.json", () => {
-    expect(findLatestReport(outDir)).toBe(reportDir);
-  });
-
-  it("returns null when the folder does not exist", () => {
-    expect(findLatestReport(path.join(tmp.dir, "nothing"))).toBeNull();
+describe("galleryPath", () => {
+  it("keeps the addresses of the report pages, and the Pages view at the root", () => {
+    expect(galleryPath("/")).toBe("/");
+    expect(galleryPath("/index.html")).toBe("/index.html");
+    expect(galleryPath("/pages/")).toBe("/");
+    expect(galleryPath("/canvas.html")).toBe("/canvas/index.html");
+    expect(galleryPath("/states.html")).toBe("/states/index.html");
+    expect(galleryPath("/scenarios.html")).toBe("/scenarios/index.html");
+    expect(galleryPath("/canvas/_next/app.js")).toBe("/_next/app.js");
+    expect(galleryPath("/canvas/atlas-data.js")).toBeNull();
   });
 });
 
@@ -149,15 +150,24 @@ describe("startViewServer", () => {
     const res = await get("/");
     expect(res.status).toBe(200);
     expect(res.type).toBe("text/html; charset=utf-8");
-    expect(res.cache).toBe("public, max-age=300");
+    // Relue à chaque visite : `/` change entre `ui` et `view`, sur la même adresse.
+    expect(res.cache).toBe("no-cache");
     expect(res.body).toBe("<h1>viewer</h1>");
     expect((await get("/route")).body).toBe("<h1>route</h1>");
   });
 
-  it("serves atlas-data.js without cache: it changes during a live capture", async () => {
-    const res = await get("/atlas-data.js?t=1");
-    expect(res.status).toBe(200);
-    expect(res.cache).toBe("no-store");
+  it("serves the package viewer: old addresses, _next, never atlas-data.js nor the launcher", async () => {
+    expect((await get("/canvas.html")).body).toBe("<h1>canvas</h1>");
+    expect((await get("/canvas/?report=x")).body).toBe("<h1>canvas</h1>");
+    const js = await get("/canvas/_next/app.js");
+    expect(js).toMatchObject({ body: "app", cache: "public, max-age=300" });
+    expect((await get("/atlas-data.js?t=1")).status).toBe(404);
+    expect((await get("/run/")).status).toBe(404);
+  });
+
+  it("survives a broken URL", async () => {
+    expect((await get("//")).status).toBe(400);
+    expect((await get("/")).status).toBe(200);
   });
 
   it("answers 404 for a missing file", async () => {
@@ -237,5 +247,179 @@ describe("startViewServer", () => {
       expect(res.status, urlPath).toBe(404);
       expect(res.body).not.toContain("secret");
     }
+  });
+});
+
+describe("startViewServer: history", () => {
+  const dir = path.join(tmp.dir, "history");
+  const reports = path.join(dir, "reports");
+  const summary = (startedAt: string, more: object = {}) =>
+    JSON.stringify({ version: 1, startedAt, results: [{ file: "a.png" }], ...more });
+  let server: http.Server;
+  let port = 0;
+  let live = false;
+
+  beforeAll(async () => {
+    writeFile(reports, "one/summary.json", summary("2026-12-01T10:00:00.000Z", { name: "One" }));
+    writeFile(reports, "one/fr/desktop/a b.png", "png");
+    writeFile(reports, "one/index.html", "<h1>old page</h1>");
+    writeFile(reports, "one/atlas-data.js", "window.__ATLAS_DATA__ = {};");
+    writeFile(
+      reports,
+      "two/atlas-data.js",
+      `window.__ATLAS_DATA__ = ${JSON.stringify({ "summary.json": { startedAt: "2026-12-02T10:00:00.000Z", results: [{ file: "b.png" }] }, "states.json": { items: [] }, __live: true })};`,
+    );
+    writeFile(reports, "not-a-report/data.json", "{}");
+    // Rapport hors de `outDir`, atteint par un lien : jamais servi.
+    writeFile(dir, "outside/summary.json", summary("2026-12-03T10:00:00.000Z"));
+    symlinkSync(path.join(dir, "outside"), path.join(reports, "link"));
+    symlinkSync(path.join(dir, "outside/summary.json"), path.join(reports, "one/leak.json"));
+    server = await startViewServer({
+      reportDir: path.join(reports, "two"),
+      outDir: reports,
+      viewerDir,
+      port: 0,
+      live: () => live,
+    });
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("no port");
+    port = address.port;
+  });
+  afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
+
+  const request = (urlPath: string, options: http.RequestOptions = {}) =>
+    new Promise<{ status: number; body: string; live: unknown; type: unknown }>(
+      (resolve, reject) => {
+        http
+          .request({ host: "127.0.0.1", port, path: urlPath, ...options }, (res) => {
+            let body = "";
+            res.on("data", (c: Buffer) => (body += c.toString()));
+            res.on("end", () =>
+              resolve({
+                status: res.statusCode ?? 0,
+                body,
+                live: res.headers["x-atlas-live"],
+                type: res.headers["content-type"],
+              }),
+            );
+          })
+          .on("error", reject)
+          .end();
+      },
+    );
+
+  it("lists the reports, the latest first, with the current one", async () => {
+    const res = await request("/api/reports");
+    expect(res.status).toBe(200);
+    const history = JSON.parse(res.body) as ReportHistory;
+    expect(history).toMatchObject({ version: 1, current: "two" });
+    expect(history.reports.map((r) => [r.id, r.name, r.interrupted])).toEqual([
+      ["two", undefined, true],
+      ["one", "One", undefined],
+    ]);
+  });
+
+  it("serves the JSON and PNG files of any report", async () => {
+    const res = await request("/reports/one/summary.json");
+    expect(JSON.parse(res.body)).toMatchObject({ name: "One" });
+    expect(res.live).toBeUndefined();
+    expect(await request("/reports/one/fr/desktop/a%20b.png")).toMatchObject({
+      status: 200,
+      body: "png",
+      type: "image/png",
+    });
+    expect((await request("/reports/one/summary.json", { method: "HEAD" })).status).toBe(200);
+  });
+
+  it("reads the JSON of a killed capture in atlas-data.js, marked interrupted", async () => {
+    for (const root of ["/reports/two", "/atlas"]) {
+      const res = await request(`${root}/summary.json`);
+      expect(JSON.parse(res.body), root).toMatchObject({ interrupted: true });
+      expect((await request(`${root}/states.json`)).body).toBe('{"items":[]}');
+      expect((await request(`${root}/scenarios.json`)).status).toBe(404);
+    }
+  });
+
+  it("marks the running capture live, under /atlas/ and /reports/", async () => {
+    live = true;
+    try {
+      const res = await request("/reports/two/summary.json");
+      expect(res.live).toBe("1");
+      expect(JSON.parse(res.body)).not.toHaveProperty("interrupted");
+      expect((await request("/reports/one/summary.json")).live).toBeUndefined();
+      const { reports: list } = JSON.parse((await request("/api/reports")).body) as ReportHistory;
+      expect(list[0]).toMatchObject({ id: "two", live: true });
+      expect(list[0]).not.toHaveProperty("interrupted");
+    } finally {
+      live = false;
+    }
+  });
+
+  it("serves nothing else of the disk", async () => {
+    for (const urlPath of [
+      "/reports/link/summary.json",
+      "/reports/one/leak.json",
+      "/reports/not-a-report/data.json",
+      "/reports/missing/summary.json",
+      "/reports/../outside/summary.json",
+      "/reports/%2e%2e/outside/summary.json",
+      "/reports/..%2Foutside/summary.json",
+      "/reports/one%2F..%2F..%2Foutside/summary.json",
+      "/reports/one/..%2F..%2F..%2Foutside%2Fsummary.json",
+      "/reports/one%00/summary.json",
+      "/reports/%E0%A4%A/summary.json",
+      "/reports/one/index.html",
+      "/reports/one/atlas-data.js",
+      "/reports/one",
+      "/reports/",
+    ])
+      expect((await request(urlPath)).status, urlPath).toBe(404);
+  });
+
+  it("names the report of the /atlas/ data, so its images stay the same version", async () => {
+    const headers = () =>
+      new Promise<http.IncomingHttpHeaders>((resolve, reject) => {
+        http
+          .get({ host: "127.0.0.1", port, path: "/atlas/summary.json" }, (res) => {
+            res.resume();
+            resolve(res.headers);
+          })
+          .on("error", reject);
+      });
+    expect((await headers())["x-atlas-report"]).toBe("two");
+  });
+
+  // Une galerie qui défile abandonne beaucoup d'images : sans fermeture, le serveur finit à court.
+  it.runIf(process.platform === "linux")("closes the file of an abandoned image", async () => {
+    const file = writeFile(reports, "one/big.png", "x".repeat(20_000_000));
+    const open = () =>
+      readdirSync("/proc/self/fd").filter((fd) => {
+        try {
+          return readlinkSync(`/proc/self/fd/${fd}`) === file;
+        } catch {
+          return false;
+        }
+      }).length;
+    await new Promise<void>((resolve, reject) => {
+      const req = http.get({ host: "127.0.0.1", port, path: "/reports/one/big.png" }, (res) => {
+        res.once("data", () => {
+          expect(open()).toBe(1);
+          req.destroy();
+          resolve();
+        });
+        res.on("error", () => undefined);
+      });
+      req.on("error", reject);
+    });
+    await expect.poll(open).toBe(0);
+  });
+
+  it("refuses another Host (DNS rebinding) and any write", async () => {
+    const headers = { host: "evil.example" };
+    expect((await request("/api/reports", { headers })).status).toBe(403);
+    expect((await request("/reports/one/summary.json", { headers })).status).toBe(403);
+    expect((await request("/atlas/summary.json", { headers })).status).toBe(403);
+    expect((await request("/api/reports", { method: "DELETE" })).status).toBe(405);
+    expect((await request("/reports/one/summary.json", { method: "PUT" })).status).toBe(405);
   });
 });

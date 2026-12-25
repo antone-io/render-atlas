@@ -6,8 +6,9 @@ import { createInterface } from "node:readline";
 
 import { captureOptions, readFlags } from "../capture/options.js";
 import type { ResolvedConfig } from "../config/load-config.js";
+import { checkApiRequest, HttpError, sendJson } from "./http.js";
 import type { LauncherInfo, RunRequest, RunStatus } from "./launcher-types.js";
-import { findLatestReport } from "./view-server.js";
+import { findLatestReport, isReport } from "./reports.js";
 
 /** Lignes de log gardées en mémoire (`logTotal` compte tout). */
 const MAX_LOG = 5000;
@@ -18,18 +19,8 @@ const MAX_BODY = 16 * 1024;
 /** Délai entre SIGINT (la CLI révoque la session) et SIGKILL. */
 const KILL_AFTER_MS = 10_000;
 const REPORT_LINE = /^\[render-atlas\] report: (.+)$/;
-/** Ligne du début de la capture : `[render-atlas] 12 captures, 4 workers → reports/…`. */
-const LIVE_LINE = /^\[render-atlas\] \d+ captures, \d+ workers → (.+)$/;
-
-/** Erreur rendue au client avec son code HTTP. */
-class HttpError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-  ) {
-    super(message);
-  }
-}
+/** Ligne du début de la capture : `[render-atlas] 12 captures (admin), 4 workers → reports/…`. */
+const LIVE_LINE = /^\[render-atlas\] \d+ captures(?: \(.+\))?, \d+ workers → (.+)$/;
 
 function stringList(value: unknown, name: string): string[] {
   if (!Array.isArray(value) || !value.every((v) => typeof v === "string" && v.length > 0)) {
@@ -85,6 +76,10 @@ export function runRequestToFlags(body: unknown): string[] {
     const list = stringList(req.personas, "personas");
     if (list.length) flags.push("--persona", list.join(","));
   }
+  if (req.name !== undefined && req.name !== "") {
+    if (typeof req.name !== "string") throw new Error("name: text");
+    flags.push("--name", req.name);
+  }
   return flags;
 }
 
@@ -92,29 +87,6 @@ export function runRequestToFlags(body: unknown): string[] {
 export function commandLine(flags: string[]): string {
   const quote = (v: string) => (/^[\w./,:=@%+-]+$/.test(v) ? v : `'${v.replace(/'/g, "'\\''")}'`);
   return ["render-atlas", "capture", ...flags.map(quote)].join(" ");
-}
-
-/**
- * Requête de l'API acceptée ? Host : 127.0.0.1 ou localhost sur le port du serveur (DNS rebinding).
- * POST : JSON seulement, et Origin absent ou local (un autre site ne peut pas lancer de capture).
- */
-export function checkApiRequest(req: http.IncomingMessage): HttpError | null {
-  const port = req.socket.localPort;
-  const allowed = [`127.0.0.1:${port}`, `localhost:${port}`];
-  if (!allowed.includes(String(req.headers.host ?? "").toLowerCase()))
-    return new HttpError(403, "Host not allowed");
-  if (req.method !== "POST") return null;
-  const type = String(req.headers["content-type"] ?? "")
-    .split(";")[0]!
-    .trim()
-    .toLowerCase();
-  if (type !== "application/json")
-    return new HttpError(415, "Content-Type must be application/json");
-  const origin = req.headers.origin;
-  if (origin !== undefined && !allowed.map((h) => `http://${h}`).includes(origin.toLowerCase())) {
-    return new HttpError(403, "Origin not allowed");
-  }
-  return null;
 }
 
 function readBody(req: http.IncomingMessage): Promise<unknown> {
@@ -145,15 +117,6 @@ function readBody(req: http.IncomingMessage): Promise<unknown> {
   });
 }
 
-function sendJson(res: http.ServerResponse, status: number, data: unknown): void {
-  res.writeHead(status, {
-    "content-type": "application/json; charset=utf-8",
-    "cache-control": "no-store",
-    "x-content-type-options": "nosniff",
-  });
-  res.end(JSON.stringify(data));
-}
-
 type Run = Omit<RunStatus, "log" | "logStart"> & {
   lines: string[];
   child: ChildProcess | null;
@@ -170,6 +133,8 @@ export type Launcher = {
   reportDir: () => string | null;
   /** Une capture tourne : la galerie relit les données chaque seconde. */
   live: () => boolean;
+  /** Dossier de la capture en cours, null avant ses premières données (session en création). */
+  liveDir: () => string | null;
   info: () => LauncherInfo;
   /** Arrête la capture en cours (SIGINT, puis SIGKILL après 10 s) et attend sa fin. */
   stop: () => Promise<void>;
@@ -293,7 +258,8 @@ export function createLauncher(input: {
           if (found && found !== before) current.reportDir = rel(found);
         }
         const dir = current.reportDir ? path.resolve(cwd, current.reportDir) : null;
-        if (dir && existsSync(path.join(dir, "summary.json"))) latest = dir;
+        // Run arrêté : ses captures déjà prises sont gardées, c'est le dernier rapport.
+        if (dir && isReport(dir)) latest = dir;
         liveDir = null;
         resolve();
       };
@@ -356,7 +322,8 @@ export function createLauncher(input: {
   }
 
   const running = () => run?.state === "running";
-  const reportDir = () =>
-    running() && liveDir && existsSync(path.join(liveDir, "atlas-data.js")) ? liveDir : latest;
-  return { handle, reportDir, live: running, info, stop };
+  const currentDir = () =>
+    running() && liveDir && existsSync(path.join(liveDir, "atlas-data.js")) ? liveDir : null;
+  const reportDir = () => currentDir() ?? latest;
+  return { handle, reportDir, live: running, liveDir: currentDir, info, stop };
 }
