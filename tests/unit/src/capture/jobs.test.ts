@@ -293,6 +293,19 @@ describe("buildJobs", () => {
     ]);
   });
 
+  it("gives each page its own file when --only names several pages of a route", async () => {
+    const { jobs } = await run(
+      [{ path: "/projects/[slug]" }, { path: "/projects/[slug]/settings" }],
+      { segments: () => ["first"] },
+      { only: "/projects/acme,/projects/beta$" },
+    );
+    expect(jobs.map((j) => [j.url, j.routeKey])).toEqual([
+      ["http://app.localhost/projects/acme", "projects/acme"],
+      ["http://app.localhost/projects/beta", "projects/beta"],
+      ["http://app.localhost/projects/acme/settings", "projects/_slug_/settings"],
+    ]);
+  });
+
   it("matches --only on the real page path of a dynamic route", async () => {
     const { jobs, skipped } = await run(
       [{ path: "/" }, { path: "/projects/[slug]/settings/" }, { path: "/team/[id]" }],

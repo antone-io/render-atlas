@@ -187,17 +187,17 @@ export async function buildJobs(input: {
     // Page précise demandée (URL collée), ou une de ses sous-pages : les valeurs viennent de
     // l'URL, pas de `segments` (qui choisit souvent le premier élément local). Les segments
     // après l'URL (sous-page dynamique) passent par `segments`.
-    const direct: Array<{ locale: string; values: Record<string, string> }> = [];
+    const direct: Array<{ locale: string; page: string; values: Record<string, string> }> = [];
     for (const locale of options.locales) {
       const template = localeUrl(config.baseUrl, locale, localized?.[locale] ?? route, config);
       const templatePath = template.slice(config.baseUrl.length) || "/";
       for (const page of pages) {
         const values = matchTemplate(templatePath, page.path, { prefix: !page.exact });
-        if (values) direct.push({ locale, values });
+        if (values) direct.push({ locale, page: JSON.stringify(values), values });
       }
     }
     if (direct.length) {
-      for (const { locale, values } of direct) {
+      for (const { locale, page, values } of direct) {
         const variants = await expandRoute(route, async (segment) =>
           segment in values ? [values[segment]!] : resolve(segment),
         );
@@ -205,8 +205,11 @@ export async function buildJobs(input: {
           skipped.push({ route, reason: variants.skip });
           continue;
         }
+        // Plusieurs pages de la même route (`--only /a/x,/a/y`) : `_slug_` donnerait le même fichier.
+        const several = direct.some((d) => d.locale === locale && d.page !== page);
         for (const variant of variants) {
-          const routeKey = variant.label.join("/") || "index";
+          const label = several ? fillPath(route, variant.values).split("/") : variant.label;
+          const routeKey = label.filter(Boolean).join("/") || "index";
           const urlPath = fillPath(localized?.[locale] ?? route, variant.values);
           const url = localeUrl(config.baseUrl, locale, urlPath, config);
           for (const viewport of options.viewports) {
