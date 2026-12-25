@@ -47,10 +47,18 @@ export default defineConfig({
 npx render-atlas
 ```
 
-**3. Open the gallery:** at the start of the capture, the command serves the gallery on `http://127.0.0.1:4600/` and prints the `file://` links to `index.html`, `states.html`, `scenarios.html` and `canvas.html`. The gallery is live: new captures show each second, with a "Live capture" badge. After the capture, the server runs until Ctrl+C (`--no-serve`: no server). To serve an old report:
+**3. Open the gallery:** at the start of the capture, the command serves the gallery on `http://127.0.0.1:4600/` and prints the `file://` links to `index.html`, `states.html`, `scenarios.html` and `canvas.html`. The gallery is live: new captures show each second, with a "Live capture" badge. After the capture, the server runs until Ctrl+C (`--no-serve`: no server). To open the gallery again:
 
 ```bash
 npx render-atlas view
+```
+
+Every capture keeps its own directory: nothing is overwritten. See [Versions](#versions).
+
+**The whole app in one command** (every viewport, hover, focus, open menus, scenarios):
+
+```bash
+npx render-atlas --all --name "Before the redesign"
 ```
 
 Add `reports/` to your `.gitignore`.
@@ -67,13 +75,15 @@ render-atlas ui                      launcher page: pick options, run a capture,
 | Option                        | Command | Effect                                                                                                                                                                                                                                              |
 | ----------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `--only <text>\|<route>$[,…]` | capture | Routes or page paths containing `<text>`, or exactly `<route>` (with a trailing `$`). A pasted page URL captures that page and its child pages, with the values of the URL (`[slug]`); with a trailing `$`, the page alone. Comma: several filters. |
+| `--all`                       | capture | The whole app: same as `--viewport all --states`, plus `--scenarios` when the config has some. An explicit flag wins. See [The whole app](#the-whole-app). |
+| `--name <text>`               | capture | Name of this version, shown in the gallery and added to its directory (80 characters max). See [Versions](#versions). |
 | `--locale <code>\|all`        | capture | Locales from the config. Default: the first one.                                                                                                                                                                                                    |
 | `--viewport <name>\|all`      | capture | Viewports from the config. Default: `desktop`.                                                                                                                                                                                                      |
 | `--workers <n>`               | capture | Parallel pages. Default: half the CPU cores, max 4.                                                                                                                                                                                                 |
 | `--scale 1\|2\|3`             | capture | Device scale factor. Default: `2`.                                                                                                                                                                                                                  |
 | `--persona <id>\|all`         | capture | Personas (test accounts) of the config, one session each. Comma list allowed. Default: the first persona, or none without `personas`. See [Personas](#personas).                                                                                   |
 | `--config <file>`             | all     | Config file. Default: `render-atlas.config.mjs` (also `.js`, `.ts`, `.mts`).                                                                                                                                                                        |
-| `--port <n>`                  | all     | Port of the gallery server. Default: `4600` (capture, ui: the next free port if taken).                                                                                                                                                             |
+| `--port <n>`                  | all     | Port of the gallery server. Default: `4600`, or the next free port if taken.                                                                                                                                                             |
 | `--no-serve`                  | capture | No live gallery server. The `file://` links stay live too.                                                                                                                                                                                          |
 | `--help`                      | all     | Show the help.                                                                                                                                                                                                                                      |
 
@@ -89,7 +99,31 @@ npx render-atlas view reports/screenshots/2026-12-05_2130 --port 4700
 
 Exit code: `1` when a page failed or a loader was still visible, `0` otherwise.
 Failed pages (and empty pages, JS errors) are retried once with one worker, because `next dev`
-compiles pages on demand and can time out under load.
+compiles pages on demand and can time out under load. A capture stopped by Ctrl+C exits with `130`
+(SIGTERM: `143`, closed terminal: `129`).
+
+### The whole app
+
+```bash
+npx render-atlas --all                             # every viewport, states, scenarios
+npx render-atlas --all --viewport mobile           # a flag wins: mobile only
+npx render-atlas --all --locale all --persona all  # every language and every account too
+```
+
+`--all` keeps the default locale and persona: each one more multiplies the time of the run.
+"Every viewport" means the `viewports` of the config. Without this field: desktop and mobile. For
+a tablet too, list the three:
+
+```js
+viewports: {
+  desktop: { width: 1440, height: 900 },
+  tablet: { width: 820, height: 1180 },
+  mobile: { width: 390, height: 844 },
+},
+```
+
+`--states` limits still apply: 40 new elements and 120 s per page (`--states-max`,
+`--states-time`).
 
 ## Launcher (`render-atlas ui`)
 
@@ -100,15 +134,16 @@ npx render-atlas ui            # http://127.0.0.1:4600/
 A page to run captures without the command line:
 
 - `/`: pick the routes (`--only`), locales, viewports, accounts (`--persona`, when the config has
-  `personas`), workers, scale, `--states` and its limits, `--scenarios`. Start the capture, follow its log live, stop it, then open its gallery.
+  `personas`), workers, scale, `--states` and its limits, `--scenarios`, a version name (`--name`). Start the capture, follow its log live, stop it, then open its gallery.
 - `/pages/`, `/states/`, `/scenarios/`, `/canvas/`: the gallery, served under `/atlas/`. During a
   run, they show the running capture and reload its data every second (new pages and
-  screenshots appear live, "Live capture" in the header). Otherwise, the latest finished report.
+  screenshots appear live, "Live capture" in the header). Otherwise, the latest report.
   The run panel links to the live gallery and canvas (new tab, the log keeps running).
 
 Each run is `render-atlas capture … --no-serve` in a child process, one at a time. The options are
-checked like CLI flags. Stop sends Ctrl+C to the capture (the session is revoked), then kills it
-after 10 s. Ctrl+C on `ui` stops the running capture first.
+checked like CLI flags. Stop sends Ctrl+C to the capture (its pages are kept, the session
+is revoked), then kills it after 10 s. Ctrl+C on `ui`, or closing its terminal, stops the running
+capture first.
 
 The page talks to a small JSON API (`/api/launcher`, `/api/run`, `/api/stop`). It answers
 only requests for `127.0.0.1:<port>` or `localhost:<port>`. A `POST` must be JSON, from the
@@ -191,7 +226,8 @@ An unknown field stops the run with a clear message. A key that matches no route
 
 `segments` gets the raw segment (`[slug]`, `[[...tab]]`) and returns:
 
-- one value: one capture, file named after the segment (`projects/_slug_.png`);
+- one value: one capture, file named after the segment (`projects/_slug_.png`), or after the page when `--only`
+  names several pages of the route;
 - several values: one capture per value, file named after the value (`settings/profile.png`);
 - an empty string value removes the segment (optional catch-all without a tab);
 - `{ skip: "reason" }` or `undefined`: the route goes to `skipped` in the report.
@@ -515,6 +551,7 @@ Without `personas`, nothing changes: one session, no `persona` field, same paths
 
 ```
 reports/screenshots/
+├── 2026-12-05_2130_before-the-redesign/   with --name
 └── 2026-12-05_2130/
     ├── index.html        pages gallery (open with file://)
     ├── states.html       with --states
@@ -531,12 +568,16 @@ reports/screenshots/
     └── en/…
 ```
 
+A directory is never reused: a second capture in the same minute goes to `2026-12-05_2130-2`.
+
 `summary.json` is the **public contract** of the package: the gallery reads it, and your own tools
 can too. Adding a field is allowed; removing or renaming one bumps `version`.
 
 ```ts
 type Summary = {
   version: 1;
+  name?: string; // --name, as written
+  interrupted?: boolean; // stopped before the end: partial results
   startedAt: string; // ISO date
   baseUrl: string;
   options: { locales; viewports; only; workers; states; scenarios; scale; personas? };
@@ -569,6 +610,50 @@ type PageResult = {
 
 `statusOf(result)` gives the status shown in the gallery: `loading` > `failed` > `warn` >
 `redirect` > `ok`.
+
+## Versions
+
+Each capture is a version, kept in its own directory of `outDir`. Give it a name to find it later:
+
+```bash
+npx render-atlas --all --name "Before the redesign"
+```
+
+- **Open any version.** The gallery of `ui`, `view` and `capture` lists the versions and opens each
+  one, in Pages, States, Scenarios and Canvas. The version is in the address:
+  `/canvas/?report=2026-12-05_2130_before-the-redesign`.
+- **`render-atlas view`** opens the latest version, `render-atlas view <report-dir>` another one.
+  The list holds the reports next to it (same parent directory). No config file is needed with
+  `<report-dir>`.
+- **A stopped capture is kept.** Ctrl+C, a closed terminal or an error during the run: the pages
+  already captured are written, with `interrupted: true` in `summary.json`. Nothing is written when
+  no page was finished.
+- **A killed capture is kept too** (`kill -9`, power cut): the gallery reads its `atlas-data.js`,
+  one second old at most. `render-atlas report <report-dir>` writes its missing JSON files.
+- **To delete a version**, delete its directory. render-atlas never deletes one.
+
+The server gives the same data to your tools, read-only, on `127.0.0.1`:
+
+| URL                      | Answer                                                                                    |
+| ------------------------ | ----------------------------------------------------------------------------------------- |
+| `/api/reports`           | `{ version: 1, current, reports }`: every readable report, the latest first               |
+| `/reports/<id>/<file>`   | A JSON or PNG file of this report. `<id>`: its directory name                             |
+| `/atlas/<file>`          | The same for the current report (`current`)                                                |
+
+```ts
+type ReportInfo = {
+  id: string;
+  name?: string;
+  startedAt: string;
+  captures: number; // pages with an image
+  viewports: string[];
+  locales: string[];
+  states: boolean;
+  scenarios: boolean;
+  interrupted?: boolean;
+  live?: boolean; // being captured by this server
+};
+```
 
 ## States
 
@@ -708,11 +793,13 @@ The run opens a real session on your app, often an admin one. So:
   (or a host of `allowedHosts`). `graphqlQuery` refuses a remote URL by default.
 - **The session is never written or printed.** It stays in memory. Tinker output is never shown
   (it holds the token). The report holds no cookie and no token.
-- **The session is revoked at the end**, also on Ctrl+C. With personas, each session is revoked
+- **The session is revoked at the end**, also on Ctrl+C, `kill` or a closed terminal. A second
+  Ctrl+C does not cut the revoke. If your own `session.revoke` starts a command, start it with
+  `detached: true`: the terminal sends Ctrl+C to it too. With personas, each session is revoked
   before the next one is created, and Ctrl+C revokes the current one. If the revoke fails, the token expires on
   its own: give it a short life (1 h).
 - **The gallery server listens on `127.0.0.1` only**, and serves nothing outside the viewer and the
-  report directory. The launcher API refuses other hosts and other sites.
+  reports (links that leave a report are refused). The API, `/atlas/` and `/reports/` refuse other hosts and other sites.
 - Keep secrets out of the config file: read them from `process.env`.
 
 ## Roadmap
