@@ -19,8 +19,7 @@ type Props = {
 };
 
 /**
- * Visionneuse d'une étape : `Modal variant="form"` de RenderFlow, comme la galerie HTML d'origine
- * (scripts/screenshot-scenarios-gallery.mjs, `viewer()`). Capture entière : taille CSS, réduite
+ * Visionneuse d'une étape : `Modal variant="form"`. Capture entière : taille CSS, réduite
  * pour tenir dans le puits, jamais agrandie ni déformée.
  */
 export const ShotViewer: FC<Props> = ({ current, position, onPrev, onNext, onClose }) => {

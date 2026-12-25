@@ -6,6 +6,7 @@ import path from "node:path";
 
 import { chromium } from "playwright";
 
+import { DEFAULT_SCREENSHOT } from "../../../../src/config/screenshot.js";
 import type { Job } from "../../../../src/capture/jobs.js";
 import { capturePage, firstLines, isWatched } from "../../../../src/capture/page.js";
 
@@ -82,6 +83,83 @@ describe("capturePage (real browser)", () => {
         "loaded (HTTP 200), waiting for a quiet page…",
         "full page captured",
       ]);
+    } finally {
+      await browser.close();
+      rmSync(outDir, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  it("applies the screenshot settings of the config", async (ctx) => {
+    const browser = await chromium.launch().catch(() => null);
+    if (!browser) return ctx.skip();
+    const outDir = mkdtempSync(path.join(tmpdir(), "atlas-shot-"));
+    try {
+      const context = await browser.newContext({ viewport: { width: 400, height: 300 } });
+      // Page de 1200 px : note le thème, le défilement et la présence du bandeau.
+      await context.route("http://app.localhost/**", (route) =>
+        route.fulfill({
+          contentType: "text/html",
+          body: `<body style="margin:0"><main style="height:1200px">Enough text for a real page.<section style="content-visibility:auto">Below</section></main>
+            <div class="chat" style="height:500px">Chat</div>
+            <script>
+              console.error("known: socket closed");
+              addEventListener("scroll", () => { if (scrollY > 800) document.body.dataset.end = "1"; });
+              setTimeout(() => {
+                const el = document.createElement("p");
+                el.id = "late"; el.textContent = "Late"; el.style.margin = "0";
+                document.querySelector("main").append(el);
+              }, 900);
+            </script></body>`,
+        }),
+      );
+      const job: Job = {
+        route: "/about",
+        routeKey: "about",
+        locale: "default",
+        viewport: "desktop",
+        guest: false,
+        url: "http://app.localhost/about",
+      };
+      const base = { loadingSelector: "", requests: [], ignoreLoaders: true, scale: 1, ignoreErrors: ["socket closed"] };
+      let seen: unknown = null;
+      const full = await capturePage(context, job, outDir, {
+        ...base,
+        screenshot: {
+          ...DEFAULT_SCREENSHOT,
+          colorScheme: "dark",
+          scroll: true,
+          waitFor: "#late",
+          hide: [".chat"],
+        },
+        afterCapture: async (page) => {
+          seen = await page.evaluate(() => ({
+            dark: matchMedia("(prefers-color-scheme: dark)").matches,
+            late: Boolean(document.querySelector("#late")),
+            end: document.body.dataset.end,
+            top: scrollY,
+            section: getComputedStyle(document.querySelector("section")!).contentVisibility,
+          }));
+          return {};
+        },
+      });
+      expect(full).toMatchObject({ ok: true, warnings: [], width: 400, height: 1200 });
+      expect(seen).toEqual({ dark: true, late: true, end: "1", top: 0, section: "visible" });
+
+      const visible = await capturePage(context, { ...job, routeKey: "visible" }, outDir, {
+        ...base,
+        screenshot: { ...DEFAULT_SCREENSHOT, fullPage: false, waitFor: "#never", timeoutMs: 700 },
+      });
+      expect(visible).toMatchObject({
+        ok: true,
+        height: 300,
+        warnings: ["waitFor not visible: #never"],
+      });
+
+      const strict = await capturePage(context, { ...job, routeKey: "strict" }, outDir, {
+        ...base,
+        ignoreErrors: ["another error"],
+      });
+      expect(strict.warnings).toEqual(["JS error: known: socket closed"]);
     } finally {
       await browser.close();
       rmSync(outDir, { recursive: true, force: true });

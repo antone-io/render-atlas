@@ -139,7 +139,11 @@ describe("launcher server", () => {
     writeFile(tmp.dir, "viewer/_next/app.js", "app");
     writeFile(tmp.dir, "viewer/atlas-data.js", "stale");
     const cliPath = writeFile(tmp.dir, "fake-cli.mjs", FAKE_CLI);
-    const config = makeConfig({ locales: ["fr", "en"], outDir: path.join(tmp.dir, "reports") });
+    const config = makeConfig({
+      locales: ["fr", "en"],
+      outDir: path.join(tmp.dir, "reports"),
+      defaults: { viewports: "all", scale: 1, statesTime: 60 },
+    });
     launcher = createLauncher({
       config,
       cwd: tmp.dir,
@@ -252,6 +256,14 @@ describe("launcher server", () => {
       viewports: ["desktop", "mobile"],
       scenarios: false,
       personas: [],
+      defaults: {
+        locales: ["fr"],
+        viewports: ["desktop", "mobile"],
+        personas: [],
+        scale: 1,
+        statesMax: 40,
+        statesTime: 60,
+      },
       run: null,
       latestReport: path.join("reports", "2026-12-01_10-00-00"),
     });

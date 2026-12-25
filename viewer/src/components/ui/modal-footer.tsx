@@ -1,7 +1,5 @@
 "use client";
 
-// Repris de RenderFlow : src/components/ui/display/modal-footer.tsx (inchangé, sauf l'import de cn).
-
 import { type FC, type ReactNode, useContext } from "react";
 
 import { cn } from "@/libs/cn";

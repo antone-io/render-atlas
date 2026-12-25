@@ -1,6 +1,6 @@
 /**
  * Contrat public de `scenarios.json` (`--scenarios`) : lu par la galerie et le canevas.
- * Même forme que RenderFlow (statuts en anglais). Ajouter un champ est permis ;
+ * Statuts en anglais. Ajouter un champ est permis ;
  * en retirer ou en renommer un change `version`.
  */
 export type ScenarioStepStatus = "ok" | "failed" | "skipped";

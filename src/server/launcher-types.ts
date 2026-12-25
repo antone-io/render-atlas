@@ -53,7 +53,16 @@ export type LauncherInfo = {
   scenarios: boolean;
   /** Personas de la config (id et nom), vide sans `personas`. */
   personas?: Array<{ id: string; label: string }>;
-  defaults: { workers: number; scale: number; statesMax: number; statesTime: number };
+  /** Options sans flag : `defaults` de la config, sinon les défauts de la CLI. */
+  defaults: {
+    workers: number;
+    scale: number;
+    statesMax: number;
+    statesTime: number;
+    locales?: string[];
+    viewports?: string[];
+    personas?: string[];
+  };
   /** Dernier run du serveur (en cours ou fini), null si aucun. */
   run: RunStatus | null;
   /** Dernier rapport servi sous `/atlas/`, relatif au projet. */

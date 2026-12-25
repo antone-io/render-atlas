@@ -22,8 +22,7 @@ type Props = {
 };
 
 /**
- * Visionneuse d'une capture : `Modal variant="form"` de RenderFlow, comme les galeries HTML
- * d'origine (scripts/screenshot-gallery.mjs, `viewer()`). Échap ferme (Dialog), flèches : voisines.
+ * Visionneuse d'une capture : `Modal variant="form"`. Échap ferme (Dialog), flèches : voisines.
  */
 export const CaptureViewer: FC<Props> = ({ item, position, onPrev, onNext, onClose }) => {
   useEffect(() => {

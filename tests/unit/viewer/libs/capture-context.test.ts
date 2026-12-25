@@ -16,7 +16,7 @@ import {
 const page: CaptureContext = {
   kind: "page",
   route: "/comments",
-  url: "http://renderflow.localhost/annotations",
+  url: "http://my-app.localhost/annotations",
   locale: "fr",
   viewport: "desktop",
   file: "fr/desktop/comments.png",
@@ -30,7 +30,7 @@ describe("formatCaptureContext", () => {
       [
         CONTEXT_PREFIX,
         "Page: /comments",
-        "URL: http://renderflow.localhost/annotations",
+        "URL: http://my-app.localhost/annotations",
         "Locale: fr",
         "Viewport: desktop",
         "Capture: Full page",
@@ -55,14 +55,14 @@ describe("formatCaptureContext", () => {
       state: "Focus",
       component: "LinkComponent",
       label: "LinkComponent",
-      text: "RenderFlow Beta",
+      text: "My App Beta",
       status: undefined,
       warnings: ["Hover not captured"],
     });
     const lines = text.split("\n");
     expect(lines).toContain("Capture: Interaction state · Focus");
     expect(lines).toContain("Label: LinkComponent");
-    expect(lines).toContain("Text: RenderFlow Beta");
+    expect(lines).toContain("Text: My App Beta");
     expect(lines).toContain("Warnings: Hover not captured");
     expect(lines.at(-1)).toBe("React: LinkComponent");
     expect(text).not.toContain("Status:");

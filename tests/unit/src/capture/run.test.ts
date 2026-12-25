@@ -161,3 +161,14 @@ describe("runCapture with personas", () => {
     expect(written.results[0]).not.toHaveProperty("persona");
   });
 });
+
+describe("runCapture with screenshotRoutes", () => {
+  it("warns about a pattern that matches no route", async () => {
+    const config = setup({ screenshotRoutes: { "/": { scroll: true }, "/abuot": {} } });
+    const lines: string[] = [];
+    await runCapture(config, options([]), (line) => lines.push(line));
+    expect(lines.filter((l) => l.includes("screenshotRoutes"))).toEqual([
+      '[render-atlas] ⚠ screenshotRoutes["/abuot"] matches no route',
+    ]);
+  });
+});

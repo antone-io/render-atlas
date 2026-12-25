@@ -128,6 +128,9 @@ Relative paths start from the directory of the config file.
 | `locales`      | `string[]`                                                                 | one locale, `default`                          | Locales. The first one is the default locale.                                               |
 | `localePrefix` | `"as-needed" \| "always" \| "never"`                                       | `"as-needed"`                                  | Locale prefix in the URL, same rules as next-intl.                                          |
 | `viewports`    | `Record<string, { width, height }>`                                        | `desktop` 1440×900, `mobile` 390×844           | Screen sizes.                                                                               |
+| `defaults`     | `{ locales?, viewports?, personas?, workers?, scale?, statesMax?, statesTime? }` | none                                     | Values of the CLI options when the flag is missing. See [Screenshot settings](#screenshot-settings). |
+| `screenshot`   | `ScreenshotSettings`                                                       | see below                                      | Settings of every capture. See [Screenshot settings](#screenshot-settings).                 |
+| `screenshotRoutes` | `Record<string, ScreenshotSettings>`                                   | `{}`                                           | Settings of some routes, on top of `screenshot`.                                            |
 | `guestRoutes`  | `string[]`                                                                 | `[]`                                           | Routes opened without session (login, sign-up…).                                            |
 | `skipRoutes`   | `Record<string, string>`                                                   | `{}`                                           | Routes not captured, with the reason: `{ "/reset-password": "token required" }`.            |
 | `personas`     | `{ id, label?, ...any }[]`                                                 | none                                           | Test accounts: one session per persona, files under `<id>/`. See [Personas](#personas).     |
@@ -139,11 +142,50 @@ Relative paths start from the directory of the config file.
 | `loading`      | `string[]`                                                                 | `[]`                                           | Selectors of a visible loader (skeleton, spinner). The capture waits until none is visible. |
 | `demoLoaders`  | `string[]`                                                                 | `[]`                                           | Route prefixes where loaders are shown on purpose (a styleguide): they do not block.        |
 | `requests`     | `string[]`                                                                 | all fetch and XHR                              | URL parts of the requests to wait for: `["/graphql"]`.                                      |
+| `ignoreErrors` | `string[]`                                                                 | `[]`                                           | Parts of known error messages (JS, console, requests): no warning, no retry of the page.    |
 | `statesFrames` | `boolean`                                                                  | `false`                                        | `--states` also reads the content of visible iframes. Off: only the page and its overlays.  |
 
 A route is `{ path, localized? }`: `path` is the canonical route with segments in brackets
 (`/projects/[slug]`), `localized` gives the path per locale when it differs
 (`{ fr: "/projets/[slug]" }`).
+
+### Screenshot settings
+
+```js
+export default defineConfig({
+  // …
+  // Used when the flag is missing. A flag always wins: `--viewport mobile`.
+  defaults: { locales: "all", viewports: ["desktop", "mobile"], workers: 2, scale: 1 },
+  // Every capture.
+  screenshot: { colorScheme: "dark", hide: [".chat-bubble"] },
+  // Some routes only.
+  screenshotRoutes: {
+    "/": { scroll: true },
+    "/admin/*": { timeoutMs: 60_000 },
+    "/projects/[slug]/editor": { fullPage: false, waitFor: "canvas", delayMs: 500 },
+  },
+});
+```
+
+| Setting       | Type                | Default   | Effect                                                                                                        |
+| ------------- | ------------------- | --------- | ------------------------------------------------------------------------------------------------------------- |
+| `fullPage`    | `boolean`           | `true`    | The whole page, or only the part visible on the screen.                                                       |
+| `colorScheme` | `"light" \| "dark"` | `"light"` | Value of `prefers-color-scheme`. An app that keeps its theme in a cookie or localStorage needs `auth` instead. |
+| `waitFor`     | `string`            | none      | Selector that must be visible before the capture. Still missing at the end of `timeoutMs`: a warning.         |
+| `scroll`      | `boolean`           | `false`   | Scrolls the window to the bottom first: lazy images, sections shown on scroll.                                |
+| `delayMs`     | `number`            | `0`       | Pause just before the capture, in ms.                                                                         |
+| `timeoutMs`   | `number`            | `40000`   | Longest wait for a quiet page, then for `waitFor`, in ms.                                                     |
+| `hide`        | `string[]`          | `[]`      | Selectors hidden on the page, added to `ignore`.                                                              |
+
+Full-page captures also draw the sections in `content-visibility: auto`, which the browser leaves
+empty off screen.
+
+Keys of `screenshotRoutes` are canonical routes (`/projects/[slug]`), or `/admin/*` for a page and
+all its child pages. Matching entries apply in order: the last one wins, `hide` lists add up.
+An unknown field stops the run with a clear message. A key that matches no route gives a warning.
+
+`defaults` takes `locales`, `viewports` and `personas` (a list or `"all"`), `workers`, `scale`,
+`statesMax` and `statesTime` (seconds). The launcher (`render-atlas ui`) starts with the same values.
 
 ### Dynamic segments
 
@@ -233,7 +275,7 @@ auth: combineAuth(
 seconds), `httpOnly?` (default `true`).
 
 Also exported: `scanAppRoutes`, `parsePathnames`, `toSlug`, `statusOf`, `STATUS`, and the types
-(`AtlasConfig`, `AtlasRoute`, `Summary`, `PageResult`…).
+(`AtlasConfig`, `AtlasRoute`, `ScreenshotSettings`, `CaptureDefaults`, `Summary`, `PageResult`…).
 
 A real-world config (next-intl routes, Laravel session, GraphQL data, cookie + localStorage auth):
 

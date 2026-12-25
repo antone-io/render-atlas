@@ -7,7 +7,7 @@ tests/
 
 | Couche | Fichiers | Tests | Rôle                                        |
 | ------ | -------- | ----- | ------------------------------------------- |
-| Unit   | 24       | 195   | Options, routes, captures, rapport, galerie |
+| Unit   | 42       | 382   | Options, routes, captures, rapport, galerie |
 
 Le test de bout en bout se fait à la main : un petit site HTML local, `render-atlas`, puis la galerie en file://.
 

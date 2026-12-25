@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 import type { Browser, BrowserContext } from "playwright";
 
 import type { ResolvedConfig } from "../config/load-config.js";
+import { matchesRoutePattern, screenshotFor } from "../config/screenshot.js";
 import type { Persona, SampleData, Session } from "../config/types.js";
 import type { PageResult, SkippedRoute, Summary } from "../report/types.js";
 import { assertLocalUrl } from "../utils/local-url.js";
@@ -69,8 +70,10 @@ async function runJobs(input: {
     progress: progressFor(job),
     loadingSelector: config.loading.join(", "),
     requests: config.requests,
+    ignoreErrors: config.ignoreErrors,
     ignoreLoaders: config.demoLoaders.some((prefix) => job.route.startsWith(prefix)),
     scale: options.scale,
+    screenshot: screenshotFor(job.route, config),
     afterCapture:
       options.states || options.scenarios
         ? async (page, job, reload) => {
@@ -218,6 +221,10 @@ export async function runCapture(
       typeof config.routes === "function"
         ? await config.routes({ root: config.root })
         : config.routes;
+    // Faute de frappe dans la config : le réglage ne s'appliquerait à rien, sans bruit.
+    for (const pattern of Object.keys(config.screenshotRoutes))
+      if (!routes.some((r) => matchesRoutePattern(pattern, r.path)))
+        log(`[render-atlas] ⚠ screenshotRoutes["${pattern}"] matches no route`);
     const allJobs: Job[] = [];
     const allSkipped: SkippedRoute[] = [];
     /** Session, données et captures d'une persona. Pages invité : avec la première seulement. */

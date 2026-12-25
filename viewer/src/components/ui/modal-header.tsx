@@ -1,7 +1,6 @@
 "use client";
 
-// Repris de RenderFlow : src/components/ui/display/modal-header.tsx, couleurs de Coolify (titre 13 px `fg-dim`).
-// Adaptations : libellé « Close » en dur (pas de next-intl), imports des copies locales.
+// En-tête de modale, couleurs de Coolify (titre 13 px `fg-dim`). Libellé « Close » en dur : une seule langue.
 
 import { DialogTitle } from "@headlessui/react";
 import { X } from "lucide-react";

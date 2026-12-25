@@ -1,7 +1,5 @@
 /**
- * Repris de RenderFlow : src/lib/utils/app/menu.ts. Seules les parties utiles au `ContextMenu`
- * sont gardées (classes du panneau et des lignes, clavier, action d'une ligne), sans changement
- * de rendu. Différence : `href` est une simple chaîne (pas de routage next-intl ici).
+ * Base du `ContextMenu` : classes du panneau et des lignes, clavier, action d'une ligne.
  */
 import type { KeyboardEvent, MouseEvent } from "react";
 

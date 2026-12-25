@@ -1,4 +1,3 @@
-// Repris de RenderFlow : src/lib/utils/app/cn.ts.
 // tailwind-merge ne connaît pas les jetons ajoutés dans globals.css (@theme) : sans cette liste,
 // `text-ui` serait lu comme une couleur et effacerait `text-fg` (ou l'inverse).
 import { type ClassValue, clsx } from "clsx";

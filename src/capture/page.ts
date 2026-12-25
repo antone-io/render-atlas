@@ -3,17 +3,23 @@ import path from "node:path";
 
 import type { BrowserContext, Page, Request } from "playwright";
 
+import { DEFAULT_SCREENSHOT, type ResolvedScreenshot } from "../config/screenshot.js";
 import { REDIRECT_PREFIX } from "../report/status.js";
 import type { PageResult, ScenariosNote, StatesNote } from "../report/types.js";
 import { readPngSize } from "../utils/png-size.js";
+import { addCss } from "./browser.js";
 import { personaDir, type Job } from "./jobs.js";
 
 export type PageSettings = {
   /** Sélecteur des chargements visibles, vide pour ne rien attendre. */
   loadingSelector: string;
   requests: string[];
+  /** Erreurs connues (morceaux de texte), sans avertissement. */
+  ignoreErrors?: string[];
   ignoreLoaders: boolean;
   scale: number;
+  /** Réglages de la config pour cette route. Absent : les défauts. */
+  screenshot?: ResolvedScreenshot;
   /** Étape en cours, pour le log en direct. */
   progress?: (message: string) => void;
   /** Étapes jouées sur une page prête (`--states`, `--scenarios`). `reload` la remet en état. */
@@ -21,8 +27,9 @@ export type PageSettings = {
 };
 
 const NAV_TIMEOUT = 60_000;
-// `next dev` chargé : premières réponses parfois vers 35-40 s.
-const READY_TIMEOUT = 40_000;
+// Page sans fin (chargement au défilement) : on s'arrête après ce nombre d'écrans.
+const MAX_SCROLL_STEPS = 60;
+const IMAGES_TIMEOUT = 10_000;
 const QUIET_MS = 500;
 
 /** Requête attendue : morceau d'URL donné, sinon tout fetch et XHR. */
@@ -64,7 +71,7 @@ async function waitForReady(page: Page, inflight: Set<Request>, settings: PageSe
   const selector = settings.ignoreLoaders ? "" : settings.loadingSelector;
   const visibleLoaders = () => countVisibleLoaders(page, selector).catch(() => 1);
   await page.evaluate(() => document.fonts.ready.then(() => true)).catch(() => false);
-  const deadline = Date.now() + READY_TIMEOUT;
+  const deadline = Date.now() + (settings.screenshot ?? DEFAULT_SCREENSHOT).timeoutMs;
   let quietSince = 0;
   while (Date.now() < deadline) {
     const loaders = await visibleLoaders();
@@ -78,6 +85,73 @@ async function waitForReady(page: Page, inflight: Set<Request>, settings: PageSe
   }
   // Délai écoulé : seul un chargement visible compte (une requête lente seule ne bloque pas).
   return (await visibleLoaders()) === 0;
+}
+
+/**
+ * Sections en `content-visibility: auto` : Chromium ne les dessine pas hors de l'écran, elles
+ * seraient vides sur la capture pleine page. `hidden` est gardé (caché exprès). Rend leur nombre.
+ */
+function revealSections(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const sections = [...document.querySelectorAll<HTMLElement>("body *")].filter(
+      (el) => el.style && getComputedStyle(el).getPropertyValue("content-visibility") === "auto",
+    );
+    for (const el of sections) el.style.setProperty("content-visibility", "visible", "important");
+    return sections.length;
+  });
+}
+
+/** Défile jusqu'en bas, attend les images, puis revient en haut. */
+async function scrollThrough(page: Page): Promise<void> {
+  await page.evaluate(
+    async ({ maxSteps, imagesTimeout }) => {
+      const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+      for (let step = 1; step <= maxSteps; step++) {
+        const y = step * window.innerHeight;
+        window.scrollTo({ top: y, behavior: "instant" });
+        await pause(100);
+        if (y >= document.documentElement.scrollHeight) break;
+      }
+      const deadline = Date.now() + imagesTimeout;
+      // Image cachée ou hors de la largeur (menu fermé, carrousel) : peut ne jamais charger.
+      const pending = () =>
+        [...document.images].some((img) => {
+          const { left, right } = img.getBoundingClientRect();
+          return !img.complete && img.checkVisibility() && right >= 0 && left <= window.innerWidth;
+        });
+      while (pending() && Date.now() < deadline) await pause(100);
+      window.scrollTo({ top: 0, behavior: "instant" });
+    },
+    { maxSteps: MAX_SCROLL_STEPS, imagesTimeout: IMAGES_TIMEOUT },
+  );
+}
+
+/**
+ * Réglages de la config joués sur une page au repos : `waitFor`, `scroll`, `delayMs`.
+ * Rend `ready` à jour et un avertissement si l'élément attendu manque.
+ */
+async function applyScreenshot(
+  page: Page,
+  inflight: Set<Request>,
+  settings: PageSettings,
+  ready: boolean,
+): Promise<{ ready: boolean; warning: string | null }> {
+  const shot = settings.screenshot ?? DEFAULT_SCREENSHOT;
+  let warning: string | null = null;
+  if (shot.waitFor) {
+    warning = await page
+      .locator(shot.waitFor)
+      .first()
+      .waitFor({ state: "visible", timeout: shot.timeoutMs })
+      .then(() => null)
+      .catch(() => `waitFor not visible: ${shot.waitFor}`);
+  }
+  const revealed = shot.fullPage ? await revealSections(page) : 0;
+  if (shot.scroll) await scrollThrough(page);
+  // L'élément attendu, une section dessinée ou le défilement ont pu lancer d'autres requêtes.
+  if (shot.waitFor || revealed || shot.scroll) ready = await waitForReady(page, inflight, settings);
+  if (shot.delayMs) await page.waitForTimeout(shot.delayMs);
+  return { ready, warning };
 }
 
 /** Écoute les erreurs de la page : JS, console, réponses en erreur (GraphQL compris). */
@@ -135,7 +209,10 @@ export async function capturePage(
   const page = await context.newPage();
   const { inflight, pageErrors, requestErrors } = watchPage(page, settings);
   const say = settings.progress ?? (() => undefined);
+  const shot = settings.screenshot ?? DEFAULT_SCREENSHOT;
   try {
+    if (shot.colorScheme) await page.emulateMedia({ colorScheme: shot.colorScheme });
+    if (shot.hide.length) await addCss(page, `${shot.hide.join(", ")} { display: none !important; }`);
     say("opening…");
     const response = await page.goto(job.url, { waitUntil: "domcontentloaded", timeout: NAV_TIMEOUT });
     await page.waitForLoadState("networkidle", { timeout: 20_000 }).catch(() => undefined);
@@ -148,9 +225,11 @@ export async function capturePage(
         ready = await waitForReady(page, inflight, settings);
       }
     }
+    const applied = await applyScreenshot(page, inflight, settings, ready);
+    ready = applied.ready;
     mkdirSync(path.dirname(path.join(outDir, file)), { recursive: true });
-    await page.screenshot({ path: path.join(outDir, file), fullPage: true, animations: "disabled", timeout: NAV_TIMEOUT });
-    say("full page captured");
+    await page.screenshot({ path: path.join(outDir, file), fullPage: shot.fullPage, animations: "disabled", timeout: NAV_TIMEOUT });
+    say(shot.fullPage ? "full page captured" : "visible part captured");
     // Skeleton apparu pendant la capture : la page n'était pas finie.
     if (ready && !settings.ignoreLoaders) {
       ready = (await countVisibleLoaders(page, settings.loadingSelector).catch(() => 1)) === 0;
@@ -164,16 +243,19 @@ export async function capturePage(
     const reload = async () => {
       await page.goto(finalUrl, { waitUntil: "domcontentloaded", timeout: NAV_TIMEOUT });
       await page.waitForLoadState("networkidle", { timeout: 20_000 }).catch(() => undefined);
-      await waitForReady(page, inflight, settings);
+      const again = await waitForReady(page, inflight, settings);
+      await applyScreenshot(page, inflight, settings, again);
     };
     // Erreurs figées avant les états et scénarios : une requête bloquée par la garde
     // d'écriture n'est pas une erreur de la page (sinon la page serait reprise pour rien).
-    const pageErrorsAtCapture = [...pageErrors];
-    const requestErrorsAtCapture = [...requestErrors];
+    const unknown = (text: string) => !settings.ignoreErrors?.some((known) => text.includes(known));
+    const pageErrorsAtCapture = pageErrors.filter(unknown);
+    const requestErrorsAtCapture = requestErrors.filter(unknown);
     const extra = pageReady && settings.afterCapture ? await settings.afterCapture(page, job, reload) : {};
     const warnings: string[] = [];
     if (!ready) warnings.push("loading still visible");
     if (textLength < 20) warnings.push("empty page");
+    if (applied.warning) warnings.push(applied.warning);
     if (requestErrorsAtCapture.length) warnings.push(`request: ${requestErrorsAtCapture[0]!.slice(0, 120)}`);
     if (pageErrorsAtCapture.length) warnings.push(`JS error: ${pageErrorsAtCapture[0]!.slice(0, 120)}`);
     if (networkError) warnings.push("browser network error page");

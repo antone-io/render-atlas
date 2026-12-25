@@ -1,7 +1,5 @@
 "use client";
 
-// Repris de RenderFlow : src/components/ui/feedback/tooltip.tsx (rendu inchangé, imports des copies locales).
-
 import type { ReactNode } from "react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";

@@ -1,5 +1,5 @@
 /**
- * États d'interaction des éléments d'une page (`--states`), portés de RenderFlow.
+ * États d'interaction des éléments d'une page (`--states`).
  *
  * 1. États forcés, sans clic : repos, survol, focus, appuyé, via le protocole Chrome
  *    (`CSS.forcePseudoState`). Capture de l'élément seul, marge de 8 px.

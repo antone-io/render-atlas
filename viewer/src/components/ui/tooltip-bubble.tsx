@@ -1,6 +1,6 @@
 "use client";
 
-// Repris de RenderFlow : src/components/ui/feedback/tooltip-bubble.tsx, restylé façon Coolify
+// Bulle de l'infobulle, style Coolify
 // (`auth-tooltip`) : surface `raised` opaque, bord blanc 10 %, arrondi 8 px.
 
 import type { FC, ReactNode } from "react";

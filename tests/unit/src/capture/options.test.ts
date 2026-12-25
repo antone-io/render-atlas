@@ -111,3 +111,50 @@ describe("captureOptions --persona", () => {
     expect(readFlags(["--persona", "all"]).flags).toEqual({ persona: "all" });
   });
 });
+
+describe("captureOptions with defaults in the config", () => {
+  const config = makeConfig({
+    locales: ["fr", "en"],
+    personas: [{ id: "admin" }, { id: "free" }],
+    defaults: {
+      locales: "all",
+      viewports: ["mobile"],
+      personas: ["free"],
+      workers: 2,
+      scale: 1,
+      statesMax: 10,
+      statesTime: 30,
+    },
+  });
+
+  it("uses them when the flag is missing", () => {
+    expect(captureOptions({ states: "true" }, config)).toMatchObject({
+      locales: ["fr", "en"],
+      viewports: ["mobile"],
+      personas: ["free"],
+      workers: 2,
+      scale: 1,
+      states: { max: 10, timeoutMs: 30_000 },
+    });
+  });
+
+  it("lets the flags win", () => {
+    const flags = { locale: "en", viewport: "desktop", persona: "admin", workers: "3", scale: "2" };
+    expect(captureOptions(flags, config)).toMatchObject({
+      locales: ["en"],
+      viewports: ["desktop"],
+      personas: ["admin"],
+      workers: 3,
+      scale: 2,
+    });
+  });
+
+  it("names the config field of an unknown value", () => {
+    expect(() => captureOptions({}, makeConfig({ defaults: { viewports: ["tv"] } }))).toThrow(
+      "Config: defaults.viewports: desktop, mobile or all",
+    );
+    expect(() => captureOptions({}, makeConfig({ defaults: { personas: "all" } }))).toThrow(
+      "no `personas` in the config",
+    );
+  });
+});

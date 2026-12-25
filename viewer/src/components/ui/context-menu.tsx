@@ -1,10 +1,9 @@
 "use client";
 
 /**
- * Repris de RenderFlow : src/components/ui/feedback/context-menu.tsx. Rendu de Coolify via `@/libs/menu`
+ * Menu contextuel. Rendu de Coolify via `@/libs/menu`
  * (panneau opaque `menu`, lignes de 28 px, coche violette à droite pour l'état choisi).
- * Adaptations : Échap écouté ici (RenderFlow passe par un registre `useEscapeClose`),
- * imports des copies locales (`Button`, `cn`, `menu`).
+ * Échap est écouté ici.
  */
 
 import { Check } from "lucide-react";

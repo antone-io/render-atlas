@@ -16,7 +16,7 @@ import { reportUrl } from "@/libs/report-source";
 export type MenuAt = { x: number; y: number; context: CaptureContext; title: string };
 type Props = { at: MenuAt | null; onClose: () => void };
 
-// Taille des icônes des menus de RenderFlow (`lightbox-context-menu.tsx`).
+// Taille des icônes du menu.
 const ICON = "w-3.5 h-3.5";
 
 /** Menu d'une capture (clic droit) : copier le contexte, le chemin, ouvrir l'image. */

@@ -2,7 +2,7 @@ import { existsSync, readdirSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import type { Browser, BrowserContext } from "playwright";
+import type { Browser, BrowserContext, Page } from "playwright";
 
 import type { AuthState, Viewport } from "../config/types.js";
 
@@ -56,6 +56,19 @@ export function hideCss(ignore: string[]): string {
 ${hidden}`;
 }
 
+/** Pose du CSS sur chaque document ouvert ensuite (contexte entier, ou une seule page). */
+export async function addCss(target: BrowserContext | Page, css: string): Promise<void> {
+  await target.addInitScript((text: string) => {
+    const add = () => {
+      const style = document.createElement("style");
+      style.textContent = text;
+      document.documentElement.appendChild(style);
+    };
+    if (document.documentElement) add();
+    else document.addEventListener("DOMContentLoaded", add);
+  }, css);
+}
+
 export async function makeContext(
   browser: Browser,
   input: { baseUrl: string; viewport: Viewport; scale: number; auth: AuthState | null; ignore: string[] },
@@ -77,14 +90,6 @@ export async function makeContext(
     reducedMotion: "reduce",
     storageState: { cookies, origins: localStorage.length ? [{ origin, localStorage }] : [] },
   });
-  await context.addInitScript((css: string) => {
-    const add = () => {
-      const style = document.createElement("style");
-      style.textContent = css;
-      document.documentElement.appendChild(style);
-    };
-    if (document.documentElement) add();
-    else document.addEventListener("DOMContentLoaded", add);
-  }, hideCss(input.ignore));
+  await addCss(context, hideCss(input.ignore));
   return context;
 }

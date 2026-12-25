@@ -21,12 +21,22 @@ export type LauncherForm = {
   personas: string[];
 };
 
-/** Mêmes défauts que la CLI : première langue, `desktop` ou le premier écran. */
+/** Défauts du serveur (`defaults` de la config), dans l'ordre de la config comme les cases. */
+function configured(list: string[] | undefined, known: string[]): string[] | null {
+  const kept = known.filter((v) => list?.includes(v));
+  return kept.length ? kept : null;
+}
+
+/** Mêmes défauts que la CLI : config, sinon première langue, `desktop` ou le premier écran. */
 export function defaultLocales(info: LauncherInfo): string[] {
+  const fromConfig = configured(info.defaults.locales, info.locales);
+  if (fromConfig) return fromConfig;
   return info.locales.slice(0, 1);
 }
 
 export function defaultViewports(info: LauncherInfo): string[] {
+  const fromConfig = configured(info.defaults.viewports, info.viewports);
+  if (fromConfig) return fromConfig;
   if (info.viewports.includes("desktop")) return ["desktop"];
   return info.viewports.slice(0, 1);
 }
@@ -36,9 +46,10 @@ export function personaIds(info: LauncherInfo): string[] {
   return (info.personas ?? []).map((p) => p.id);
 }
 
-/** Même défaut que la CLI : la première persona, ou aucune. */
+/** Même défaut que la CLI : config, sinon la première persona, ou aucune. */
 export function defaultPersonas(info: LauncherInfo): string[] {
-  return personaIds(info).slice(0, 1);
+  const ids = personaIds(info);
+  return configured(info.defaults.personas, ids) ?? ids.slice(0, 1);
 }
 
 function toScale(value: number): Scale {

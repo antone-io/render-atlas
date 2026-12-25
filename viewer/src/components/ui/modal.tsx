@@ -1,8 +1,8 @@
 "use client";
 
-// Repris de RenderFlow : src/components/ui/display/modal.tsx, restylé façon Coolify (P4 « Modals ») :
+// Modale, style Coolify (P4 « Modals ») :
 // anatomie de carte (boîte, ligne de titre, puits), ombre `modal`, bord fin seul.
-// Adaptation : import de cn. Échap : géré par le Dialog de Headless UI (onClose), comme dans RenderFlow.
+// Échap : géré par le Dialog de Headless UI (onClose).
 
 import { Dialog, DialogPanel } from "@headlessui/react";
 import type { FormEvent, ReactNode } from "react";

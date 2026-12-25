@@ -1,8 +1,7 @@
 "use client";
 
 /**
- * Bouton unique de la galerie. Repris de RenderFlow (src/components/ui/display/button.tsx), restylé
- * façon Coolify (DESIGN.md P4 « Buttons ») : 32 px, texte 13 px, arrondi 6 px, tranche de 2 px
+ * Bouton unique de la galerie. Style Coolify (DESIGN.md P4 « Buttons ») : 32 px, texte 13 px, arrondi 6 px, tranche de 2 px
  * sous les boutons pleins, qui montent de 1 px au survol et s'enfoncent au clic.
  * Variantes pleines : `primary` (violet, une seule par zone), `secondary` (neutre), `danger`.
  * Variantes plates : `ghost`, `subtle`, lignes de menu (`menu`, `menu-danger`, `menu-warning`).

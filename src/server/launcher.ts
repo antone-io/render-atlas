@@ -209,6 +209,8 @@ export function createLauncher(input: {
   }
 
   function info(): LauncherInfo {
+    // `states` demandé seulement pour lire ses limites par défaut.
+    const defaults = captureOptions({ states: "true" }, config);
     return {
       version: 1,
       configFile: rel(config.file),
@@ -217,10 +219,13 @@ export function createLauncher(input: {
       scenarios: Object.keys(config.scenarios).length > 0,
       personas: config.personas.map((p) => ({ id: p.id, label: p.label ?? p.id })),
       defaults: {
-        workers: captureOptions({}, config).workers,
-        scale: 2,
-        statesMax: 40,
-        statesTime: 120,
+        workers: defaults.workers,
+        scale: defaults.scale,
+        statesMax: defaults.states!.max,
+        statesTime: defaults.states!.timeoutMs / 1000,
+        locales: defaults.locales,
+        viewports: defaults.viewports,
+        personas: defaults.personas,
       },
       run: status(),
       latestReport: latest ? rel(latest) : null,

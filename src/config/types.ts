@@ -57,6 +57,37 @@ export type SessionAdapter = {
   revoke?(session: Session): Promise<boolean>;
 };
 
+/** Réglages d'une capture pleine page (`screenshot`, ou `screenshotRoutes` par route). */
+export type ScreenshotSettings = {
+  /** Page entière, sinon seulement la partie visible à l'écran. Défaut : true. */
+  fullPage?: boolean;
+  /** Valeur de `prefers-color-scheme`. Défaut : celle du navigateur (`light`). */
+  colorScheme?: "light" | "dark";
+  /** Sélecteur attendu (visible) avant la capture. Absent à la fin du délai : avertissement. */
+  waitFor?: string;
+  /** Défile la page avant la capture : images et sections chargées au défilement. Défaut : false. */
+  scroll?: boolean;
+  /** Pause juste avant la capture, en ms. Défaut : 0. */
+  delayMs?: number;
+  /** Attente maximale d'une page au repos, puis de `waitFor`, en ms. Défaut : 40000. */
+  timeoutMs?: number;
+  /** Sélecteurs masqués, en plus de `ignore`. */
+  hide?: string[];
+};
+
+/** Valeurs des options de la CLI quand le flag est absent. Le flag gagne toujours. */
+export type CaptureDefaults = {
+  locales?: string[] | "all";
+  viewports?: string[] | "all";
+  personas?: string[] | "all";
+  workers?: number;
+  scale?: 1 | 2 | 3;
+  /** `--states-max`. */
+  statesMax?: number;
+  /** `--states-time`, en secondes. */
+  statesTime?: number;
+};
+
 export type RoutesContext = {
   /** Dossier où se trouve le fichier de config. */
   root: string;
@@ -75,6 +106,15 @@ export interface AtlasConfig {
   localePrefix?: "as-needed" | "always" | "never";
   /** Tailles d'écran. Défaut : desktop 1440×900, mobile 390×844. */
   viewports?: Record<string, Viewport>;
+  /** Valeurs par défaut des options de la CLI et du lanceur (langues, écrans, workers…). */
+  defaults?: CaptureDefaults;
+  /** Réglages de toutes les captures. */
+  screenshot?: ScreenshotSettings;
+  /**
+   * Réglages par route canonique (`/projects/[slug]`), ou `/admin/*` pour la page et ses sous-pages.
+   * Appliqués dans l'ordre par-dessus `screenshot` : le dernier gagne, les `hide` s'ajoutent.
+   */
+  screenshotRoutes?: Record<string, ScreenshotSettings>;
   /** Liste des routes, ou adaptateur (`nextIntlRoutes`, `nextAppRoutes`). */
   routes: AtlasRoute[] | ((context: RoutesContext) => AtlasRoute[] | Promise<AtlasRoute[]>);
   /** Pages ouvertes sans session (connexion, inscription…). */
@@ -109,6 +149,11 @@ export interface AtlasConfig {
   demoLoaders?: string[];
   /** Morceaux d'URL des requêtes attendues. Défaut : toutes les requêtes fetch et XHR. */
   requests?: string[];
+  /**
+   * Erreurs connues, par morceau de texte (`"ws://localhost:6001"`) : ni avertissement, ni nouvel
+   * essai de la page. Vaut pour les erreurs JS, de console et de requête.
+   */
+  ignoreErrors?: string[];
   /** Attribut qui porte le nom du composant (posé par render-picker). Défaut : `data-component`. */
   componentAttribute?: string;
   /** Scénarios par route canonique (`--scenarios`). */

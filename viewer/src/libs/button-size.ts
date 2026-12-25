@@ -1,4 +1,4 @@
-// Repris de RenderFlow : src/lib/utils/app/button-size.ts. Valeurs alignées sur Coolify (DESIGN.md P3) :
+// Tailles des boutons. Valeurs alignées sur Coolify (DESIGN.md P3) :
 // md = 32 px, padding 10 px, texte 13 px ; arrondi 6 px par défaut, icône seule comprise.
 /**
  * `auto` : pas de boîte de taille, le contenu décide (carte ou miniature cliquable,

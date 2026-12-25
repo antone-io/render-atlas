@@ -1,8 +1,5 @@
 "use client";
 
-// Repris de RenderFlow : src/components/ui/display/modal-body.tsx (classes inchangées).
-// Retiré : FieldSurfaceContext (variante `settings` des champs), la galerie n'a pas de formulaire.
-
 import type { FC, ReactNode } from "react";
 
 import { cn } from "@/libs/cn";

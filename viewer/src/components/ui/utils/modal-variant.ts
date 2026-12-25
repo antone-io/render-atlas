@@ -1,4 +1,3 @@
-// Repris de RenderFlow : src/components/ui/display/utils/modal-variant.ts (inchangé).
 import { createContext } from "react";
 
 /**

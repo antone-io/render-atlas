@@ -1,4 +1,4 @@
-// Repris de RenderFlow : src/components/ui/display/tag.tsx, restylé façon Coolify (`tag`, tuile
+// Étiquette, style Coolify (`tag`, tuile
 // d'icône) : fond plein ou teinte 10 %, bord fin, plus de reflet ni d'ombre brillante.
 import type { HTMLAttributes, ReactNode, Ref } from "react";
 

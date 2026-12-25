@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { checkDefaults, checkScreenshot, checkScreenshotRoutes, checkTextList } from "./screenshot.js";
 import type { AtlasConfig, Persona, Viewport } from "./types.js";
 
 export const CONFIG_FILES = [
@@ -80,11 +81,15 @@ export function resolveConfig(config: AtlasConfig, file: string): ResolvedConfig
     loading: config.loading ?? [],
     demoLoaders: config.demoLoaders ?? [],
     requests: config.requests ?? [],
+    ignoreErrors: checkTextList(config.ignoreErrors, "ignoreErrors"),
     componentAttribute: config.componentAttribute ?? "data-component",
     scenarios: config.scenarios ?? {},
     allowWrites: config.allowWrites ?? [],
     statesFrames: config.statesFrames ?? false,
     personas: checkPersonas(config.personas),
+    defaults: checkDefaults(config.defaults),
+    screenshot: checkScreenshot(config.screenshot),
+    screenshotRoutes: checkScreenshotRoutes(config.screenshotRoutes),
     root,
     file,
   };

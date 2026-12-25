@@ -44,9 +44,20 @@ export function readFlags(argv: string[], valueFlags = VALUE_FLAGS) {
   return { flags, rest };
 }
 
-/** `all`, une valeur ou une liste séparée par des virgules, vérifiée contre `known`. */
-function pick(value: string | undefined, known: string[], fallback: string[], flag: string): string[] {
+/**
+ * `all`, une valeur ou une liste séparée par des virgules, vérifiée contre `known`.
+ * Flag absent : `defaults` de la config, sinon `fallback`.
+ */
+function pick(
+  flagValue: string | undefined,
+  configured: string[] | "all" | undefined,
+  known: string[],
+  fallback: string[],
+  name: { flag: string; field: string },
+): string[] {
+  const value = flagValue || (Array.isArray(configured) ? configured.join(",") : configured);
   if (!value) return fallback;
+  const flag = flagValue ? name.flag : `Config: defaults.${name.field}`;
   const list = value === "all" ? known : value.split(",").filter(Boolean);
   const unknown = list.filter((v) => !known.includes(v));
   if (unknown.length || !list.length) throw new Error(`${flag}: ${known.join(", ")} or all`);
@@ -57,24 +68,38 @@ export function captureOptions(flags: Record<string, string>, config: ResolvedCo
   const viewportNames = Object.keys(config.viewports);
   const defaultViewport = viewportNames.includes("desktop") ? "desktop" : viewportNames[0]!;
   // Moitié des cœurs, plafonnée à 4 : au-delà, `next dev` sature (pages compilées à la demande).
-  const workers = flags.workers ? Number(flags.workers) : Math.min(4, Math.max(1, Math.floor(os.cpus().length / 2)));
-  const scale = flags.scale ? Number(flags.scale) : 2;
+  const { defaults } = config;
+  const workers = Number(
+    flags.workers || (defaults.workers ?? Math.min(4, Math.max(1, Math.floor(os.cpus().length / 2)))),
+  );
+  const scale = Number(flags.scale || (defaults.scale ?? 2));
   if (!Number.isInteger(workers) || workers < 1) throw new Error("--workers: integer >= 1");
   if (![1, 2, 3].includes(scale)) throw new Error("--scale: 1, 2 or 3");
-  const statesMax = Number(flags["states-max"] ?? 40);
-  const statesTime = Number(flags["states-time"] ?? 120);
+  const statesMax = Number(flags["states-max"] ?? defaults.statesMax ?? 40);
+  const statesTime = Number(flags["states-time"] ?? defaults.statesTime ?? 120);
   if (!(statesMax >= 1)) throw new Error("--states-max: number >= 1");
   if (!(statesTime >= 5)) throw new Error("--states-time: seconds >= 5");
   const personaIds = config.personas.map((p) => p.id);
   if (flags.persona && !personaIds.length) throw new Error("--persona: no `personas` in the config");
+  if (defaults.personas && !personaIds.length)
+    throw new Error("Config: defaults.personas: no `personas` in the config");
   return {
     only: flags.only ?? "",
-    locales: pick(flags.locale, config.locales, [config.locales[0]!], "--locale"),
-    viewports: pick(flags.viewport, viewportNames, [defaultViewport], "--viewport"),
+    locales: pick(flags.locale, defaults.locales, config.locales, [config.locales[0]!], {
+      flag: "--locale",
+      field: "locales",
+    }),
+    viewports: pick(flags.viewport, defaults.viewports, viewportNames, [defaultViewport], {
+      flag: "--viewport",
+      field: "viewports",
+    }),
     workers,
     scale,
     states: flags.states ? { max: statesMax, timeoutMs: statesTime * 1000 } : null,
     scenarios: Boolean(flags.scenarios),
-    personas: pick(flags.persona, personaIds, personaIds.slice(0, 1), "--persona"),
+    personas: pick(flags.persona, defaults.personas, personaIds, personaIds.slice(0, 1), {
+      flag: "--persona",
+      field: "personas",
+    }),
   };
 }

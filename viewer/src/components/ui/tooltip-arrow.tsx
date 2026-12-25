@@ -1,4 +1,4 @@
-// Repris de RenderFlow : src/components/ui/feedback/tooltip-arrow.tsx (couleurs de Coolify : `raised`).
+// Flèche de l'infobulle (couleurs de Coolify : `raised`).
 import type { FC } from "react";
 
 interface TooltipArrowProps {

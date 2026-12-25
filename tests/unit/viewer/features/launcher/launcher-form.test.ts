@@ -26,6 +26,16 @@ const info = (over: Partial<LauncherInfo> = {}): LauncherInfo => ({
 });
 
 describe("initialForm", () => {
+  it("prend les défauts de la config quand ils existent, dans l'ordre des cases", () => {
+    const base = info();
+    const defaults = { ...base.defaults, scale: 1, locales: ["en", "fr"], viewports: ["mobile"] };
+    expect(initialForm(info({ defaults }))).toMatchObject({
+      locales: ["fr", "en"],
+      viewports: ["mobile"],
+      scale: 1,
+    });
+  });
+
   it("prend la première langue, desktop et les défauts du serveur", () => {
     expect(initialForm(info())).toEqual({
       only: "",

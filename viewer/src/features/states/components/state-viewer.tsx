@@ -19,8 +19,7 @@ type Props = {
 };
 
 /**
- * Visionneuse d'un état : `Modal variant="form"` de RenderFlow, comme la galerie HTML d'origine
- * (scripts/screenshot-states-gallery.mjs, `viewer()`). Pied seulement s'il y a une note.
+ * Visionneuse d'un état : `Modal variant="form"`. Pied seulement s'il y a une note.
  */
 export const StateViewer: FC<Props> = ({ shot, position, scale, onPrev, onNext, onClose }) => {
   const [natural, setNatural] = useState<number | null>(null);

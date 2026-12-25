@@ -2,8 +2,7 @@
  * Disposition du canevas : un monde infini façon Figma, une section par route
  * (capture pleine page, scénarios, états), une disposition par langue et par écran.
  * Fonctions pures, imports relatifs seulement : testées par Vitest depuis la racine du dépôt.
- * Porté de RenderFlow (scripts/screenshot-canvas.mjs). Différence : la taille des PNG
- * n'est pas lue au build, elle vient des JSON ou de l'image chargée dans le navigateur.
+ * La taille des PNG n'est pas lue au build, elle vient des JSON ou de l'image chargée dans le navigateur.
  */
 
 import {

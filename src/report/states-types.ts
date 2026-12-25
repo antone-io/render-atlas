@@ -1,6 +1,5 @@
 /**
  * Contrat public de `states.json` (`--states`) : lu par la vue States de la galerie et par le canevas.
- * Même forme que celui de RenderFlow ; `width` / `height` des captures sont des ajouts.
  * Ajouter un champ est permis ; en retirer ou en renommer un casse les lecteurs.
  */
 
