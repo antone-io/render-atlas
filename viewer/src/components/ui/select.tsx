@@ -45,7 +45,7 @@ export function Select<T extends string>({
           className,
         )}
       >
-        <span className="truncate">{current?.label ?? value}</span>
+        <span className="min-w-0 flex-1 truncate">{current?.label ?? value}</span>
         <ChevronsUpDown
           className="pointer-events-none absolute right-2.5 size-3.5 text-fg-faint"
           aria-hidden
@@ -64,7 +64,7 @@ export function Select<T extends string>({
             value={option.value}
             className="group flex min-h-8 cursor-pointer items-center justify-between gap-2 rounded-md px-2 py-1.5 text-ui whitespace-nowrap text-fg select-none data-disabled:cursor-not-allowed data-disabled:opacity-50 data-focus:bg-hover"
           >
-            <span className="truncate">{option.label}</span>
+            <span className="min-w-0 flex-1 truncate">{option.label}</span>
             <Check className="invisible size-3.5 shrink-0 text-brand-light group-data-selected:visible" />
           </ListboxOption>
         ))}

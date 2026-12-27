@@ -17,7 +17,7 @@ type Props = {
   onStep: (dir: number) => void;
 };
 
-/** Barre du canevas : titre, nombre d'images, images obsolètes, recherche. */
+/** Barre du canevas : images obsolètes, nombre d'images, recherche. */
 export const CanvasToolbar: FC<Props> = ({
   count,
   stale,
@@ -32,10 +32,8 @@ export const CanvasToolbar: FC<Props> = ({
     label="Canvas"
     className="shrink-0 gap-x-3 border-b border-chrome-border bg-app px-4 py-2.5 sm:px-6"
   >
-    <h1 className="text-ui font-semibold text-fg">Canvas</h1>
-    <Badge tone="neutral" className="tabular-nums">
-      {count}
-    </Badge>
+    {/* L'onglet actif nomme déjà la page : titre pour les lecteurs d'écran seulement. */}
+    <h1 className="sr-only">Canvas</h1>
     {(stale > 0 || outdated) && (
       <SegmentedFilter
         label="Code changes"
@@ -48,6 +46,9 @@ export const CanvasToolbar: FC<Props> = ({
       />
     )}
     <RefreshAll count={stale} />
+    <Badge tone="neutral" className="tabular-nums">
+      {count}
+    </Badge>
     <ToolbarSpacer />
     <SearchInput
       value={query}

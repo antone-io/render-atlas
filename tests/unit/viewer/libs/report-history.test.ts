@@ -5,7 +5,7 @@ import { formatDate } from "../../../../viewer/src/libs/format.js";
 import {
   isReportHistory,
   mergeHistory,
-  reportLabel,
+  reportParts,
   versionOptions,
   viewForReport,
 } from "../../../../viewer/src/libs/report-history.js";
@@ -36,21 +36,21 @@ describe("isReportHistory", () => {
   });
 });
 
-describe("reportLabel", () => {
+describe("reportParts", () => {
   const date = formatDate(info().startedAt);
 
-  it("gives the name first, then the date and the number of captures", () => {
-    expect(reportLabel(info())).toBe(`${date} · 12 captures`);
-    expect(reportLabel(info({ name: "Mobile redesign", captures: 1 }))).toBe(
-      `Mobile redesign · ${date} · 1 capture`,
-    );
+  it("gives the date and the number of captures, and the name when there is one", () => {
+    expect(reportParts(info())).toEqual({ date, captures: "12 captures" });
+    expect(reportParts(info({ name: "Mobile redesign", captures: 1 }))).toEqual({
+      date,
+      name: "Mobile redesign",
+      captures: "1 capture",
+    });
   });
 
   it("says stopped or live, live first", () => {
-    expect(reportLabel(info({ interrupted: true }))).toBe(`${date} · 12 captures · stopped`);
-    expect(reportLabel(info({ interrupted: true, live: true }))).toBe(
-      `${date} · 12 captures · live`,
-    );
+    expect(reportParts(info({ interrupted: true })).status).toBe("stopped");
+    expect(reportParts(info({ interrupted: true, live: true })).status).toBe("live");
   });
 });
 
@@ -65,7 +65,7 @@ describe("versionOptions", () => {
   it("keeps a way back to a current report that is not in the list", () => {
     const { value, options } = versionOptions(history({ current: null }), null);
     expect(value).toBe("");
-    expect(options[0]).toEqual({ value: "", label: "Current report" });
+    expect(options[0]).toEqual({ value: "", report: null });
     expect(options).toHaveLength(3);
   });
 });

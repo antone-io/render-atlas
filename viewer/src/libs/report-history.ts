@@ -8,16 +8,23 @@ export function isReportHistory(value: unknown): value is ReportHistory {
   return Boolean(history && history.version === 1 && Array.isArray(history.reports));
 }
 
-/** Libellé d'une version : « Mobile redesign · 5 Dec 2026, 21:30 · 128 captures · stopped ». */
-export function reportLabel(report: ReportInfo): string {
-  return [
-    report.name,
-    formatDate(report.startedAt) || report.id,
-    `${report.captures} ${report.captures === 1 ? "capture" : "captures"}`,
-    report.live ? "live" : report.interrupted ? "stopped" : undefined,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+/** Ce que montre une version dans la liste : sa date, puis un badge par information. */
+export type ReportParts = {
+  date: string;
+  name?: string;
+  /** « 128 captures » : bulle et lecteurs d'écran, le badge n'a que le nombre. */
+  captures: string;
+  status?: "live" | "stopped";
+};
+
+export function reportParts(report: ReportInfo): ReportParts {
+  const status = report.live ? "live" : report.interrupted ? "stopped" : undefined;
+  return {
+    date: formatDate(report.startedAt) || report.id,
+    ...(report.name ? { name: report.name } : {}),
+    captures: `${report.captures} ${report.captures === 1 ? "capture" : "captures"}`,
+    ...(status ? { status } : {}),
+  };
 }
 
 /**
@@ -27,10 +34,12 @@ export function reportLabel(report: ReportInfo): string {
 export function versionOptions(
   history: ReportHistory,
   id: string | null,
-): { value: string; options: Array<{ value: string; label: string }> } {
-  const options = history.reports.map((r) => ({ value: r.id, label: reportLabel(r) }));
+): { value: string; options: Array<{ value: string; report: ReportInfo | null }> } {
+  const options: Array<{ value: string; report: ReportInfo | null }> = history.reports.map(
+    (report) => ({ value: report.id, report }),
+  );
   const listed = history.reports.some((r) => r.id === history.current);
-  if (!listed) options.unshift({ value: "", label: "Current report" });
+  if (!listed) options.unshift({ value: "", report: null });
   return { value: id ?? (listed ? history.current! : ""), options };
 }
 
