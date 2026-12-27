@@ -1,15 +1,22 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  badgeSize,
   centerOnMini,
   clampZoom,
   interpolate,
+  isShown,
+  itemAt,
   MAX_Z,
   MIN_Z,
   miniScale,
   miniViewport,
+  nearestItem,
+  nextCull,
+  onScreen,
   searchItems,
   targetFor,
+  visibleRect,
   wheelDelta,
   wheelZoomFactor,
   zoomAt,
@@ -60,8 +67,14 @@ describe("zoom", () => {
   });
 
   it("hides small labels when zoomed out and pixelates when zoomed in", () => {
-    expect(zoomClasses(1)).toEqual({ zs: false, zr: false, zh: false, px: false });
-    expect(zoomClasses(0.05)).toEqual({ zs: true, zr: true, zh: true, px: false });
+    const hidden = (z: number) =>
+      Object.entries(zoomClasses(z))
+        .filter(([key, on]) => on && key !== "px")
+        .map(([key]) => key);
+    // Du plus petit au plus grand : états, éléments, blocs, vues, titres des routes.
+    expect(hidden(1)).toEqual([]);
+    expect(hidden(0.2)).toEqual(["zs", "zr"]);
+    expect(hidden(0.05)).toEqual(["zs", "zr", "zh", "zv", "zt"]);
     expect(zoomClasses(3).px).toBe(true);
   });
 });
@@ -111,5 +124,75 @@ describe("searchItems", () => {
     expect(searchItems(items, " COMMENTS ")).toEqual([0, 2]);
     expect(searchItems(items, "")).toEqual([]);
     expect(searchItems(items, "nope")).toEqual([]);
+    // Tous les mots, dans n'importe quel ordre.
+    expect(searchItems(items, "new comments")).toEqual([0]);
+  });
+});
+
+describe("culling", () => {
+  const view = { x: 0, y: 0, z: 0.5 };
+
+  it("covers the visible area with a margin", () => {
+    expect(visibleRect(view, area)).toEqual({ x: -0, y: -0, w: 2000, h: 1600 });
+    const cull = nextCull(null, view, area);
+    expect(cull.x).toBeLessThan(0);
+    expect(cull.x + cull.w).toBeGreaterThan(2000);
+    expect(cull.z).toBe(0.5);
+  });
+
+  it("stays the same for a small move, changes for a large move or another zoom", () => {
+    const cull = nextCull(null, view, area);
+    expect(nextCull(cull, { ...view, x: -100 }, area)).toBe(cull);
+    expect(nextCull(cull, { ...view, x: -2000 }, area)).not.toBe(cull);
+    expect(nextCull(cull, { x: -500, y: -400, z: 1 }, area)).not.toBe(cull);
+  });
+
+  it("shows the captures near the view that are large enough to see", () => {
+    const cull = nextCull(null, view, area);
+    expect(isShown({ x: 100, y: 100, w: 1440, h: 900 }, cull)).toBe(true);
+    expect(isShown({ x: 9000, y: 100, w: 1440, h: 900 }, cull)).toBe(false);
+    expect(isShown({ x: 100, y: 100, w: 8, h: 8 }, cull)).toBe(false);
+  });
+});
+
+describe("finding a capture in the world", () => {
+  const items = [
+    { x: 0, y: 0, w: 100, h: 100 },
+    { x: 200, y: 0, w: 100, h: 1000 },
+  ];
+
+  it("gives the capture under a point", () => {
+    expect(itemAt(items, 50, 50)).toBe(0);
+    expect(itemAt(items, 250, 900)).toBe(1);
+    expect(itemAt(items, 150, 50)).toBe(-1);
+  });
+
+  it("gives the capture nearest to the center of the view", () => {
+    expect(nearestItem(items, { x: 100, y: 0, w: 200, h: 100 })).toBe(items[1]);
+    expect(nearestItem(items, { x: 0, y: 0, w: 220, h: 100 })).toBe(items[0]);
+    expect(nearestItem([], { x: 0, y: 0, w: 1, h: 1 })).toBeUndefined();
+  });
+});
+
+describe("badgeSize", () => {
+  it("shows the text, then the icon, then nothing", () => {
+    const item = { w: 1000, h: 700 };
+    expect(badgeSize(item, 0.2)).toBe("full");
+    expect(badgeSize(item, 0.05)).toBe("icon");
+    expect(badgeSize(item, 0.02)).toBeNull();
+    // Bouton large mais plat : le texte couvrirait l'image.
+    expect(badgeSize({ w: 1000, h: 100 }, 0.2)).toBe("icon");
+  });
+});
+
+describe("onScreen", () => {
+  it("gives the box of a capture in the window, for the current view", () => {
+    const item = { x: 100, y: 40, w: 390, h: 844 };
+    expect(onScreen(item, { x: 30, y: -10, z: 0.5 }, 8, 100)).toEqual({
+      x: 88,
+      y: 110,
+      w: 195,
+      h: 422,
+    });
   });
 });

@@ -5,6 +5,7 @@ import { Clapperboard, TriangleAlert } from "lucide-react";
 import type { ScenariosReport } from "@core/report/scenarios-types";
 import { CaptureMenuProvider } from "@/components/capture-menu/capture-menu-provider";
 import { PageContainer } from "@/components/layout/page-container";
+import { StaleProvider } from "@/components/stale/stale-provider";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Spinner } from "@/components/ui/spinner";
 import { useAtlasJson } from "@/hooks/use-atlas-json";
@@ -33,9 +34,11 @@ export const Scenarios: FC = () => {
       )}
       {state.status === "ready" &&
         (state.data.scenarios?.length ? (
-          <CaptureMenuProvider>
-            <ScenariosContent report={state.data} />
-          </CaptureMenuProvider>
+          <StaleProvider>
+            <CaptureMenuProvider>
+              <ScenariosContent report={state.data} />
+            </CaptureMenuProvider>
+          </StaleProvider>
         ) : (
           <EmptyState
             icon={<Clapperboard />}

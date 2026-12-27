@@ -31,6 +31,8 @@ export type CaptureContext = {
   label?: string;
   text?: string;
   status?: string;
+  /** Réponses simulées reçues par la page : ses données ne viennent pas toutes de la base. */
+  mocks?: string[];
   warnings?: string[];
 };
 
@@ -83,6 +85,7 @@ export function formatCaptureContext(ctx: CaptureContext, reportDir: string | nu
     ...line("Label", ctx.label),
     ...line("Text", ctx.text),
     ...line("Status", ctx.status),
+    ...line("Mocked responses", ctx.mocks?.join(", ")),
     ...line("Warnings", warnings.join(" · ")),
     ...line("React", ctx.component),
   ].join("\n");
@@ -97,6 +100,7 @@ type PageLike = {
   locale: string;
   viewport: string;
   file: string | null;
+  mocks?: string[];
   warnings?: string[];
   error?: string;
   ok?: boolean;
@@ -122,6 +126,7 @@ export function pageContext(p: PageLike): CaptureContext {
     url: p.url,
     file: p.file ?? null,
     status: pageStatus(p),
+    mocks: p.mocks,
     warnings: notes,
   };
 }
@@ -135,6 +140,8 @@ type ScenarioLike = {
   title: string;
   name: string;
   status: string;
+  mocks?: string[];
+  warnings?: string[];
   error?: string;
 };
 
@@ -156,7 +163,8 @@ export function scenarioContext(sc: ScenarioLike, st: StepLike): CaptureContext 
     step,
     label: st.label && st.label !== step ? st.label : undefined,
     status: st.status ?? sc.status,
-    warnings: sc.error ? [sc.error] : [],
+    mocks: sc.mocks,
+    warnings: [...(sc.warnings ?? []), ...(sc.error ? [sc.error] : [])],
   };
 }
 

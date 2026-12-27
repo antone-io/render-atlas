@@ -10,7 +10,7 @@ import Modal from "@/components/ui/modal";
 import { ModalBody } from "@/components/ui/modal-body";
 import { STATUS } from "@core/report/status";
 import { pageContext } from "@/libs/capture-context";
-import { reportUrl } from "@/libs/report-source";
+import { shotUrl } from "@/libs/report-source";
 import { captureNotes, personaPrefix, type Item } from "../libs/items";
 
 type Props = {
@@ -37,7 +37,7 @@ export const CaptureViewer: FC<Props> = ({ item, position, onPrev, onNext, onClo
   const size = item.width && item.height ? { width: item.width, height: item.height } : undefined;
   const notes = captureNotes(item).join(" · ");
   const title = `${item.route}  ·  ${personaPrefix(item)}${item.locale} · ${item.viewport}`;
-  const onContextMenu = useCaptureMenu(pageContext(item), title);
+  const onContextMenu = useCaptureMenu(pageContext(item), title, item.pageId);
 
   return (
     <Modal
@@ -97,7 +97,7 @@ export const CaptureViewer: FC<Props> = ({ item, position, onPrev, onNext, onClo
           // Taille CSS de la capture (pixels / densité) : jamais agrandie ni déformée.
           <img
             key={item.id}
-            src={reportUrl(item.file)}
+            src={shotUrl(item.file, item.capturedAt)}
             alt={`${item.routeKey} (${item.locale}, ${item.viewport})`}
             width={size?.width}
             height={size?.height}

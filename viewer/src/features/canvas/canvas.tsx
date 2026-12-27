@@ -3,6 +3,7 @@
 import type { FC } from "react";
 import { TriangleAlert } from "lucide-react";
 import type { Summary } from "@core/report/types";
+import { StaleProvider } from "@/components/stale/stale-provider";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Spinner } from "@/components/ui/spinner";
 import { useAtlasJson } from "@/hooks/use-atlas-json";
@@ -11,6 +12,9 @@ import type { ScenarioSource, StateSource } from "./libs/layout";
 
 type StatesFile = { items?: StateSource[] };
 type ScenariosFile = { scenarios?: ScenarioSource[] };
+
+/** Une seule liste vide : une nouvelle à chaque rendu referait la disposition. */
+const NONE: never[] = [];
 
 /** Canevas : toutes les captures du rapport dans un monde zoomable. */
 export const Canvas: FC = () => {
@@ -46,11 +50,13 @@ export const Canvas: FC = () => {
         </div>
       )}
       {!waiting && summary.status === "ready" && (
-        <CanvasContent
-          summary={summary.data}
-          states={states.status === "ready" ? (states.data.items ?? []) : []}
-          scenarios={scenarios.status === "ready" ? (scenarios.data.scenarios ?? []) : []}
-        />
+        <StaleProvider>
+          <CanvasContent
+            summary={summary.data}
+            states={states.status === "ready" ? (states.data.items ?? NONE) : NONE}
+            scenarios={scenarios.status === "ready" ? (scenarios.data.scenarios ?? NONE) : NONE}
+          />
+        </StaleProvider>
       )}
     </main>
   );

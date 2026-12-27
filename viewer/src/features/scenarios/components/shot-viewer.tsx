@@ -8,7 +8,7 @@ import { IconButton } from "@/components/ui/icon-button";
 import Modal from "@/components/ui/modal";
 import { ModalBody } from "@/components/ui/modal-body";
 import type { ViewerShot } from "../hooks/use-shot-viewer";
-import { imageUrl } from "../libs/rows";
+import { shotUrl } from "@/libs/report-source";
 
 type Props = {
   current: ViewerShot;
@@ -34,7 +34,7 @@ export const ShotViewer: FC<Props> = ({ current, position, onPrev, onNext, onClo
   }, [onPrev, onNext]);
 
   const title = `${row.title}  ·  ${row.locale} · ${row.viewport}`;
-  const onContextMenu = useCaptureMenu(shot.context, title);
+  const onContextMenu = useCaptureMenu(shot.context, title, shot.pageId);
 
   return (
     <Modal
@@ -89,7 +89,7 @@ export const ShotViewer: FC<Props> = ({ current, position, onPrev, onNext, onClo
           {/* max-w/max-h : la capture tient dans le puits ; width/height : jamais au-delà de sa taille CSS. */}
           <img
             key={shot.file}
-            src={imageUrl(shot.file)}
+            src={shotUrl(shot.file, shot.capturedAt)}
             alt={`${row.title}: ${shot.name}`}
             width={shot.size?.width}
             height={shot.size?.height}

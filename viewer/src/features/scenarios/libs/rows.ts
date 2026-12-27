@@ -1,4 +1,4 @@
-import { reportUrl } from "@/libs/report-source";
+import { pageId } from "@core/report/sources-types";
 import type { ScenarioRecord } from "@core/report/scenarios-types";
 import { scenarioContext, type CaptureContext } from "@/libs/capture-context";
 
@@ -8,8 +8,12 @@ export const SHOT_MAX_WIDTH = 410;
 export type ShotSize = { width: number; height: number; shownWidth: number; shownHeight: number };
 export type Shot = {
   file: string;
+  /** Date de l'image : dans son adresse, pour montrer une image refaite. */
+  capturedAt?: string;
   name: string;
   size: ShotSize | null;
+  /** Page à refaire pour cette image. */
+  pageId: string;
   /** Texte de « Copy context » (menu du clic droit). */
   context: CaptureContext;
 };
@@ -51,8 +55,10 @@ export function toRows(scenarios: ScenarioRecord[]): Row[] {
         .filter((st) => st.file)
         .map((st) => ({
           file: st.file!,
+          capturedAt: st.capturedAt,
           name: st.name ?? st.label,
           size: shotSize(st.width, st.height),
+          pageId: pageId(s),
           context: scenarioContext(s, { ...st, file: st.file! }),
         }));
       const sizes = shots.map((sh) => sh.size).filter((size): size is ShotSize => Boolean(size));
@@ -71,10 +77,6 @@ export function toRows(scenarios: ScenarioRecord[]): Row[] {
           : null,
       };
     });
-}
-
-export function imageUrl(file: string): string {
-  return reportUrl(file);
 }
 
 export function formatSeconds(ms: number | undefined): string | null {

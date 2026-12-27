@@ -2,6 +2,7 @@ import type { FC } from "react";
 import { ShieldBan } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Callout } from "@/components/ui/callout";
+import { MockedBadge } from "@/components/ui/mocked-badge";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { formatSeconds, type Row } from "../libs/rows";
 import { errorsLabel, stepErrorCount } from "../libs/step-errors";
@@ -24,6 +25,7 @@ export const ScenarioRow: FC<Props> = ({ row, onOpen }) => {
             {row.status === "ok" ? "OK" : "Failed"}
           </StatusBadge>
           {errors > 0 && <Badge tone="warning">{errorsLabel(errors)}</Badge>}
+          <MockedBadge mocks={row.mocks} />
           <span className="font-mono text-2xs text-fg-faint">{meta}</span>
         </div>
         {row.error && (
@@ -31,6 +33,11 @@ export const ScenarioRow: FC<Props> = ({ row, onOpen }) => {
             <span className="break-words">{row.error}</span>
           </Callout>
         )}
+        {row.warnings?.length ? (
+          <Callout tone="warning" title="Mocked responses">
+            <span className="break-words">{row.warnings.join(" · ")}</span>
+          </Callout>
+        ) : null}
         {row.blocked.length > 0 && (
           <Callout tone="info" icon={<ShieldBan />} title="Writes blocked">
             <span className="font-mono break-words">{row.blocked.join(", ")}</span>

@@ -9,6 +9,7 @@ import {
   formatDuration,
   groupItems,
   isNarrow,
+  OUTDATED,
   personaPrefix,
   toItems,
   uniqueValues,
@@ -162,5 +163,21 @@ describe("persona filter", () => {
     expect(uniqueValues(toItems(results), "persona")).toEqual([]);
     expect(personaPrefix({})).toBe("");
     expect(personaPrefix({ persona: "agence" })).toBe("agence · ");
+  });
+});
+
+describe("outdated images", () => {
+  const items = toItems(results, new Set(["en/mobile/blog/b"]));
+
+  it("marks the pages whose code changed", () => {
+    expect(items.filter((i) => i.stale).map((i) => i.pageId)).toEqual(["en/mobile/blog/b"]);
+    expect(toItems(results).some((i) => i.stale)).toBe(false);
+  });
+
+  it("filters them, except for the counters of this filter", () => {
+    const filters = { ...none, code: OUTDATED };
+    expect(filterItems(items, filters)).toHaveLength(1);
+    expect(filterItems(items, filters, "code")).toHaveLength(4);
+    expect(filterItems(items, { ...none, code: ALL })).toHaveLength(4);
   });
 });

@@ -32,7 +32,7 @@ export const ZoomBar: FC<Props> = ({ zoom, onZoomIn, onZoomOut, onReset, onFit }
       onClick={onReset}
       className="min-w-14 tabular-nums"
     >
-      {Math.round(zoom * 100)}%
+      {zoom < 0.01 ? (zoom * 100).toFixed(1) : Math.round(zoom * 100)}%
     </Button>
     <IconButton size="sm" icon={<Plus />} label="Zoom in (+)" onClick={onZoomIn} />
     <Divider />

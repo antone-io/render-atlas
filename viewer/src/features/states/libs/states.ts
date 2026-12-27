@@ -1,3 +1,4 @@
+import { pageId } from "@core/report/sources-types";
 import { STATE_KEYS, type StateKey, type StateShot, type StatesItem } from "@core/report/states-types";
 import { stateContext, type CaptureContext } from "@/libs/capture-context";
 
@@ -36,6 +37,8 @@ export type Shot = {
   height?: number;
   title: string;
   note?: string;
+  /** Page à refaire pour cette image. */
+  pageId: string;
   /** Texte de « Copy context » (menu du clic droit). */
   context: CaptureContext;
 };
@@ -43,7 +46,13 @@ export type Shot = {
 /** Types triés par composant, libellé puis écran. `alsoOn` absent (vieux rapport) : liste vide. */
 export function toRows(items: StatesItem[]): Row[] {
   return items
-    .map((item, i) => ({ ...item, alsoOn: item.alsoOn ?? [], states: item.states ?? {}, id: String(i) }))
+    .map((item) => ({
+      ...item,
+      alsoOn: item.alsoOn ?? [],
+      states: item.states ?? {},
+      // Pas l'index : une page refaite change l'ordre, la visionneuse ouverte sauterait ailleurs.
+      id: [item.persona, item.locale, item.viewport, item.key].join("|"),
+    }))
     .sort(
       (a, b) =>
         a.component.localeCompare(b.component) || a.label.localeCompare(b.label) || a.viewport.localeCompare(b.viewport),
@@ -114,6 +123,7 @@ export function shotsOf(rows: Row[]): Shot[] {
                 height: shot.height,
                 note: shot.note,
                 title: shotTitle(row, key),
+                pageId: pageOf(row),
                 context: shotContext(row, key, shot),
               },
             ]
@@ -127,6 +137,9 @@ export const shotId = (row: Row, key: StateKey) => `${row.id}:${key}`;
 
 export const shotTitle = (row: Row, key: StateKey) =>
   `${row.label} · ${STATE_LABELS[key]} · ${row.page.routeKey} · ${row.persona ? `${row.persona} · ` : ""}${row.locale} · ${row.viewport}`;
+
+/** Page du rapport où l'élément a été capturé. */
+export const pageOf = (row: Row) => pageId({ ...row, routeKey: row.page.routeKey });
 
 /** Contexte copié d'un état (même format que le canevas). */
 export const shotContext = (row: Row, key: StateKey, shot: StateShot) =>

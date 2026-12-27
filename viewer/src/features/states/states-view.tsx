@@ -6,6 +6,7 @@ import type { Summary } from "@core/report/types";
 import { MousePointerClick, SearchX, TriangleAlert } from "lucide-react";
 import { CaptureMenuProvider } from "@/components/capture-menu/capture-menu-provider";
 import { PageContainer } from "@/components/layout/page-container";
+import { StaleProvider } from "@/components/stale/stale-provider";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Spinner } from "@/components/ui/spinner";
 import { useAtlasJson } from "@/hooks/use-atlas-json";
@@ -42,12 +43,14 @@ export const StatesView: FC = () => {
         />
       )}
       {states.status === "ready" && (
-        <CaptureMenuProvider>
-          <StatesContent
-            data={states.data}
-            summary={summary.status === "ready" ? summary.data : null}
-          />
-        </CaptureMenuProvider>
+        <StaleProvider>
+          <CaptureMenuProvider>
+            <StatesContent
+              data={states.data}
+              summary={summary.status === "ready" ? summary.data : null}
+            />
+          </CaptureMenuProvider>
+        </StaleProvider>
       )}
     </PageContainer>
   );

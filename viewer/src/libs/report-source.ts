@@ -98,6 +98,18 @@ export function setServedReport(encodedId: string | null): void {
   servedReport = encodedId;
 }
 
+/** Id de la version affichée, null si elle n'a pas d'adresse à elle (rapport hors de `outDir`). */
+export function displayedReport(): string | null {
+  return currentReportId() ?? (servedReport ? decodeURIComponent(servedReport) : null);
+}
+
+/** Évènement envoyé quand le serveur a réécrit le rapport affiché (pages rafraîchies). */
+export const REPORT_EVENT = "atlas-report";
+
+export function notifyReportChange(): void {
+  window.dispatchEvent(new Event(REPORT_EVENT));
+}
+
 /**
  * URL d'un fichier du rapport (JSON ou PNG), chaque segment encodé. Sans version dans l'URL, les
  * JSON suivent le rapport courant, et les images restent sur la version des données affichées :
@@ -109,6 +121,15 @@ export function reportUrl(file: string): string {
   const chosen = currentReportId();
   const id = chosen ? encodeURIComponent(chosen) : file.endsWith(".json") ? null : servedReport;
   return id ? `/reports/${id}/${encoded}` : `/atlas/${encoded}`;
+}
+
+/**
+ * Adresse d'une image pour `<img>`. Une page reprise en fin de capture réécrit le même PNG : sans la
+ * date dans l'adresse, le navigateur garderait la première image dans une page déjà ouverte.
+ */
+export function shotUrl(file: string, capturedAt?: string): string {
+  const url = reportUrl(file);
+  return capturedAt ? `${url}?v=${encodeURIComponent(capturedAt)}` : url;
 }
 
 /** Lien vers une vue : `states.html` dans le rapport, `/states/` en mode servi. */

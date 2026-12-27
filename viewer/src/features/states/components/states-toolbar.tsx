@@ -1,5 +1,6 @@
 import type { FC } from "react";
 import { Toolbar, ToolbarSpacer } from "@/components/layout/toolbar";
+import { RefreshAll } from "@/components/stale/refresh-all";
 import { SearchInput } from "@/components/ui/search-input";
 import { SegmentedFilter, type SegmentedOption } from "@/components/ui/segmented-filter";
 import { Select } from "@/components/ui/select";
@@ -74,6 +75,8 @@ export const StatesToolbar: FC<Props> = ({ rows, filters, onChange }) => {
           options={segments(personas, filterRows(rows, filters, "persona"), "persona")}
         />
       )}
+      {/* 0 : pas de badge « Outdated » ici, seulement l'avancée et l'erreur d'une page refaite. */}
+      <RefreshAll count={0} />
       <ToolbarSpacer />
       <SearchInput
         value={filters.query}

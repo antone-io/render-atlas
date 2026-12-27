@@ -2,6 +2,7 @@ import type { FC } from "react";
 import {
   frameSizes,
   groupOf,
+  pageOf,
   shotContext,
   shotId,
   shotTitle,
@@ -38,6 +39,7 @@ export const StateRow: FC<Props> = ({ row, scale, onOpen }) => {
             scale={scale}
             context={shotContext(row, key, shot)}
             title={shotTitle(row, key)}
+            pageId={pageOf(row)}
             onOpen={() => onOpen(shotId(row, key))}
           />
         ))}

@@ -5,14 +5,15 @@ import { useEffect, useMemo, useState, type FC } from "react";
 import type { LauncherInfo } from "@core/server/launcher-types";
 
 import { PageHeader } from "@/components/layout/page-header";
-import { CodeBlock } from "@/components/ui/code-block";
 import { EmptyState } from "@/components/ui/empty-state";
 
 import { useRun } from "../hooks/use-run";
 import { buildCommand } from "../libs/command";
 import { formError, toRunRequest, type LauncherForm } from "../libs/form";
 import { loadForm, saveForm } from "../libs/form-storage";
+import { parseCommand } from "../libs/parse-command";
 import { LAUNCHER_PAGES_HREF } from "../libs/routes";
+import { CommandEditor } from "./command-editor";
 import { RunForm } from "./run-form";
 import { RunPanel } from "./run-panel";
 
@@ -32,16 +33,32 @@ export const LauncherContent: FC<{ info: LauncherInfo }> = ({ info }) => {
   useEffect(() => saveForm(info, form, browserStorage()), [form, info]);
   const run = useRun(info.run);
   const [formProblem, setFormProblem] = useState<string | null>(null);
+  // Commande en cours d'écriture, gardée telle quelle : la réécrire ferait sauter le curseur. Null :
+  // la commande des options.
+  const [draft, setDraft] = useState<{ text: string; error: string | null } | null>(null);
   const command = useMemo(() => buildCommand(form, info), [form, info]);
   const running = run.status?.state === "running";
 
+  const onCommand = (text: string) => {
+    setFormProblem(null);
+    try {
+      setForm(parseCommand(text, info));
+      setDraft({ text, error: null });
+    } catch (error) {
+      // Options gardées : celles de la dernière commande valide.
+      setDraft({ text, error: error instanceof Error ? error.message : String(error) });
+    }
+  };
+
   const onRun = () => {
-    const problem = formError(form, info);
+    const problem = draft?.error ?? formError(form, info);
     setFormProblem(problem);
     if (problem) return;
     // Un nom désigne une seule version : vidé dès que la capture part, il ne nomme pas la suivante.
     void run.start(toRunRequest(form, info)).then((started) => {
-      if (started) setForm((f) => ({ ...f, name: "" }));
+      if (!started) return;
+      setForm((f) => ({ ...f, name: "" }));
+      setDraft(null);
     });
   };
 
@@ -76,17 +93,19 @@ export const LauncherContent: FC<{ info: LauncherInfo }> = ({ info }) => {
           error={formProblem ?? run.error}
           onChange={(next) => {
             setForm(next);
+            setDraft(null);
             setFormProblem(null);
           }}
           onRun={onRun}
         />
         <div className="flex min-w-0 flex-col gap-6">
           {!running && (
-            <CodeBlock
-              label="Equivalent command"
-              icon={<Terminal />}
-              code={command}
-              copyLabel="Copy command"
+            <CommandEditor
+              value={draft?.text ?? command}
+              error={draft?.error ?? null}
+              busy={run.busy}
+              onChange={onCommand}
+              onRun={onRun}
             />
           )}
           {run.status ? (

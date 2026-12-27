@@ -1,11 +1,13 @@
 import type { FC, ReactNode } from "react";
 import { STATUS } from "@core/report/status";
 import { Toolbar, ToolbarSpacer } from "@/components/layout/toolbar";
+import { RefreshAll } from "@/components/stale/refresh-all";
 import { SearchInput } from "@/components/ui/search-input";
 import { SegmentedFilter, type SegmentedOption } from "@/components/ui/segmented-filter";
 import { StatusDot } from "@/components/ui/status-dot";
 import {
   ALL,
+  OUTDATED,
   STATUS_ORDER,
   countBy,
   filterItems,
@@ -33,6 +35,8 @@ export const GalleryToolbar: FC<Props> = ({ items, filters, onChange }) => {
   const byViewport = filterItems(items, filters, "viewport");
   const byLocale = filterItems(items, filters, "locale");
   const byPersona = filterItems(items, filters, "persona");
+  const byCode = filterItems(items, filters, "code");
+  const stale = items.filter((i) => i.stale).length;
   const statuses = STATUS_ORDER.filter((s) => items.some((item) => item.state === s));
   const viewports = uniqueValues(items, "viewport");
   const locales = uniqueValues(items, "locale");
@@ -95,6 +99,22 @@ export const GalleryToolbar: FC<Props> = ({ items, filters, onChange }) => {
           )}
         />
       )}
+      {(stale > 0 || filters.code === OUTDATED) && (
+        <SegmentedFilter
+          label="Code changes"
+          value={filters.code ?? ALL}
+          onChange={(code) => onChange({ ...filters, code })}
+          options={[
+            { value: ALL, label: "All", count: byCode.length },
+            {
+              value: OUTDATED,
+              label: "Outdated",
+              count: byCode.filter((i) => i.stale).length,
+            },
+          ]}
+        />
+      )}
+      <RefreshAll count={stale} />
       <ToolbarSpacer />
       <SearchInput
         value={filters.query}

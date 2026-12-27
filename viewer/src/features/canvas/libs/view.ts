@@ -8,7 +8,8 @@ import type { CanvasItem, Rect } from "./layout.js";
 export type View = { x: number; y: number; z: number };
 export type Area = { w: number; h: number };
 
-export const MIN_Z = 0.02;
+/** Assez bas pour voir d'un coup un rapport de milliers de captures. */
+export const MIN_Z = 0.001;
 export const MAX_Z = 8;
 
 export function clampZoom(z: number): number {
@@ -50,18 +51,99 @@ export function interpolate(from: View, to: View, area: Area, p: number): View {
 export const easeOut = (k: number) => 1 - Math.pow(1 - k, 3);
 
 /**
- * Classes de niveau de zoom du monde : les petits libellés disparaissent en zoom arrière,
- * les pixels restent nets en zoom avant.
+ * Classes de niveau de zoom du monde : les petits libellés disparaissent en zoom arrière, avant
+ * de déborder sur la capture du dessus. Les pixels restent nets en zoom avant.
  */
-export function zoomClasses(z: number): Record<"zs" | "zr" | "zh" | "px", boolean> {
-  return { zs: z < 0.45, zr: z < 0.28, zh: z < 0.08, px: z >= 2 };
+export function zoomClasses(z: number): Record<"zs" | "zr" | "zh" | "zv" | "zt" | "px", boolean> {
+  return { zs: z < 0.45, zr: z < 0.28, zh: z < 0.16, zv: z < 0.12, zt: z < 0.06, px: z >= 2 };
 }
 
-/** Indices des captures qui contiennent le texte cherché (sans casse). */
+/** Indices des captures qui contiennent tous les mots cherchés (« projects mobile », sans casse). */
 export function searchItems(items: Pick<CanvasItem, "search">[], query: string): number[] {
-  const t = query.trim().toLowerCase();
-  if (!t) return [];
-  return items.flatMap((it, i) => (it.search.toLowerCase().includes(t) ? [i] : []));
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  return items.flatMap((it, i) => {
+    const text = it.search.toLowerCase();
+    return words.every((w) => text.includes(w)) ? [i] : [];
+  });
+}
+
+/** Zone visible, en coordonnées du monde. */
+export function visibleRect(view: View, area: Area): Rect {
+  return { x: -view.x / view.z, y: -view.y / view.z, w: area.w / view.z, h: area.h / view.z };
+}
+
+export function overlaps(a: Rect, b: Rect): boolean {
+  return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+}
+
+/** Partie du monde montée dans la page, et zoom pour lequel elle a été calculée. */
+export type Cull = Rect & { z: number };
+
+/** Marge autour de la zone visible, en part de sa taille. */
+const CULL_MARGIN = 0.3;
+const CULL_ZOOM = 1.3;
+
+/**
+ * Un rapport peut avoir des dizaines de milliers de captures : seules celles proches de la vue
+ * sont montées. Rend `prev` tant qu'elle suffit : le déplacement ne relance presque aucun rendu.
+ */
+export function nextCull(prev: Cull | null, view: View, area: Area): Cull {
+  const v = visibleRect(view, area);
+  const inside =
+    prev !== null &&
+    v.x >= prev.x &&
+    v.y >= prev.y &&
+    v.x + v.w <= prev.x + prev.w &&
+    v.y + v.h <= prev.y + prev.h;
+  if (inside && view.z < prev.z * CULL_ZOOM && view.z > prev.z / CULL_ZOOM) return prev;
+  const mx = v.w * CULL_MARGIN;
+  const my = v.h * CULL_MARGIN;
+  return { x: v.x - mx, y: v.y - my, w: v.w + 2 * mx, h: v.h + 2 * my, z: view.z };
+}
+
+/** Taille d'écran (px, plus grand côté) sous laquelle une capture reste une silhouette, sans image. */
+export const MIN_SHOWN = 10;
+
+/** Capture à monter : près de la vue, et assez grande pour être lue. */
+export function isShown(item: Pick<CanvasItem, "x" | "y" | "w" | "h">, cull: Cull): boolean {
+  return Math.max(item.w, item.h) * cull.z >= MIN_SHOWN && overlaps(item, cull);
+}
+
+/** Badge d'une image : avec son texte, ou son icône seule. */
+export type BadgeSize = "full" | "icon";
+
+/** Taille du badge selon la place à l'écran ; null : pas la place, le filtre « Outdated » la montre. */
+export function badgeSize(item: Pick<CanvasItem, "w" | "h">, z: number): BadgeSize | null {
+  const [w, h] = [item.w * z, item.h * z];
+  if (w >= 130 && h >= 60) return "full";
+  return w >= 26 && h >= 16 ? "icon" : null;
+}
+
+/** Cadre d'une capture dans la fenêtre, pour un canevas posé en (left, top). */
+export function onScreen(item: Rect, view: View, left: number, top: number): Rect {
+  const { x, y, z } = view;
+  return { x: left + x + item.x * z, y: top + y + item.y * z, w: item.w * z, h: item.h * z };
+}
+
+/** Capture sous un point du monde ; -1 dans le vide. */
+export function itemAt(items: Rect[], x: number, y: number): number {
+  return items.findIndex((it) => x >= it.x && x <= it.x + it.w && y >= it.y && y <= it.y + it.h);
+}
+
+/** Capture la plus proche du centre de la zone : repère qui ne doit pas bouger à l'écran. */
+export function nearestItem<T extends Rect>(items: T[], rect: Rect): T | undefined {
+  const cx = rect.x + rect.w / 2;
+  const cy = rect.y + rect.h / 2;
+  let best: T | undefined;
+  let min = Infinity;
+  for (const it of items) {
+    const dx = Math.max(it.x - cx, 0, cx - it.x - it.w);
+    const dy = Math.max(it.y - cy, 0, cy - it.y - it.h);
+    const d = dx * dx + dy * dy;
+    if (d < min) [min, best] = [d, it];
+  }
+  return best;
 }
 
 /** Mini-carte : échelle pour tenir dans `max`, et taille finale (au moins 40 × 30). */

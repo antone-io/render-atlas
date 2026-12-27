@@ -1,12 +1,17 @@
 import type { CSSProperties, FC } from "react";
 import { useCaptureMenu } from "@/components/capture-menu/capture-menu-context";
-import { imageUrl, type Row, type Shot } from "../libs/rows";
+import { shotUrl } from "@/libs/report-source";
+import type { Row, Shot } from "../libs/rows";
 
 type Props = { shot: Shot; frame: Row["frame"]; onOpen: () => void };
 
 /** Capture d'une ligne : nom de l'étape, puis l'image à sa taille CSS dans un cadre égalisé. */
 export const ScenarioShot: FC<Props> = ({ shot, frame, onOpen }) => {
-  const onContextMenu = useCaptureMenu(shot.context, `${shot.context.scenario} · ${shot.name}`);
+  const onContextMenu = useCaptureMenu(
+    shot.context,
+    `${shot.context.scenario} · ${shot.name}`,
+    shot.pageId,
+  );
   return (
     <figure className="flex max-w-full min-w-0 flex-col items-start gap-1">
       <figcaption className="font-mono text-2xs text-fg-faint">{shot.name}</figcaption>
@@ -29,7 +34,7 @@ export const ScenarioShot: FC<Props> = ({ shot, frame, onOpen }) => {
       >
         {/* <img> et non next/image : fichier servi au runtime par `render-atlas view`. */}
         <img
-          src={imageUrl(shot.file)}
+          src={shotUrl(shot.file, shot.capturedAt)}
           alt=""
           loading="lazy"
           decoding="async"

@@ -15,11 +15,22 @@ type Props = {
   /** Texte de « Copy context » et nom du menu (clic droit). */
   context: CaptureContext;
   title: string;
+  /** Page à refaire pour cette image. */
+  pageId: string;
   onOpen: () => void;
 };
 
-export const StateCell: FC<Props> = ({ state, shot, frame, scale, context, title, onOpen }) => {
-  const onContextMenu = useCaptureMenu(context, title);
+export const StateCell: FC<Props> = ({
+  state,
+  shot,
+  frame,
+  scale,
+  context,
+  title,
+  pageId,
+  onOpen,
+}) => {
+  const onContextMenu = useCaptureMenu(context, title, pageId);
   const [loaded, setLoaded] = useState<{ width: number; height: number } | null>(null);
   const label = (
     <span className="text-2xs text-fg-faint">

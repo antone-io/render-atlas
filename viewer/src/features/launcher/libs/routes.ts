@@ -12,4 +12,5 @@ export const LAUNCHER_API = {
   info: "/api/launcher",
   run: "/api/run",
   stop: "/api/stop",
+  refresh: "/api/refresh",
 } as const;

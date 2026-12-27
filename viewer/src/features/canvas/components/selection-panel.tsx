@@ -1,7 +1,9 @@
 "use client";
 
 import type { FC, Ref } from "react";
-import { CornerUpRight, ExternalLink, Image as ImageIcon, Scan, X } from "lucide-react";
+import { CornerUpRight, ExternalLink, Image as ImageIcon, RefreshCw, Scan, X } from "lucide-react";
+import { StaleBadge } from "@/components/stale/stale-badge";
+import { useStale } from "@/components/stale/stale-context";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
@@ -9,6 +11,7 @@ import { IconButton } from "@/components/ui/icon-button";
 import { cn } from "@/libs/cn";
 import { FLOATING_PANEL_CLASS } from "@/libs/menu";
 import { reportUrl } from "@/libs/report-source";
+import { codeText } from "@/libs/stale";
 import { sizeText, type CanvasItem } from "../libs/layout";
 
 type Props = {
@@ -23,10 +26,14 @@ type Props = {
 
 /** Panneau de la capture sélectionnée : détails, liens, copie du chemin, cadrage. */
 export const SelectionPanel: FC<Props> = ({ ref, item, density, onClose, onFit, onOrigin }) => {
+  const { report, canRefresh, busy, refresh } = useStale();
+  const { pageId } = item;
+  const code = codeText(report, pageId);
   const kind = item.info.find((r) => r[0] === "Type")?.[1] ?? item.kind;
   const rows: [string, string][] = [
     ...item.info.filter((r) => r[0] !== "Type"),
     ["Size", sizeText(item, density)],
+    ...(code ? ([["Code", code]] as [string, string][]) : []),
   ];
 
   return (
@@ -55,6 +62,7 @@ export const SelectionPanel: FC<Props> = ({ ref, item, density, onClose, onFit, 
         <div className="flex flex-wrap items-center gap-1.5">
           <Badge tone="neutral">{kind}</Badge>
           {item.failed && <Badge tone="danger">Failed</Badge>}
+          <StaleBadge id={pageId} />
         </div>
         <dl className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-xs">
           {rows.map(([dt, dd], i) => (
@@ -109,6 +117,18 @@ export const SelectionPanel: FC<Props> = ({ ref, item, density, onClose, onFit, 
           >
             Fit
           </Button>
+          {canRefresh && pageId && (
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={<RefreshCw />}
+              disabled={busy}
+              tooltip={busy ? "A capture is already running" : "Capture this page again"}
+              onClick={() => refresh([pageId])}
+            >
+              Capture again
+            </Button>
+          )}
           {onOrigin && (
             <Button
               variant="secondary"

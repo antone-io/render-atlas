@@ -10,6 +10,8 @@ Jetons : `src/styles/globals.css`. Thème sombre seul.
 | `components/ui/`           | Primitives génériques : bouton, champ, carte, menu, badge      | Aucune logique métier, aucun import de `features/` ni de `@core/`                                       |
 | `components/layout/`       | Coque de l'app, en-tête de page, barre d'outils, navigation    | Peut lire `libs/` (ex. `report-source`), pas une feature sauf `launcher/libs` déjà utilisé par AtlasNav |
 | `components/capture-menu/` | Menu clic droit d'une capture, partagé par plusieurs vues      | Composant métier partagé                                                                                |
+| `components/stale/`        | Images obsolètes : badge, « Refresh all », données du serveur  | Composant métier partagé. `StaleProvider` autour de la vue, puis `useStale()`                           |
+| `components/debug/`         | Render Picker (`DevRenderPicker`)                              | Dev seulement (`npm run viewer:dev`), jamais dans l'export statique                                     |
 | `features/<x>/components/` | Morceaux d'une seule vue (carte de capture, ligne de scénario) | Compose `ui/` et `layout/`                                                                              |
 
 - Une feature n'importe jamais une autre feature. Un besoin commun monte dans `components/` ou `libs/`.

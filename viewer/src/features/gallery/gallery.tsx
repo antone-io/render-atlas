@@ -6,6 +6,8 @@ import type { Summary } from "@core/report/types";
 import { CaptureMenuProvider } from "@/components/capture-menu/capture-menu-provider";
 import { PageContainer } from "@/components/layout/page-container";
 import { PageHeader } from "@/components/layout/page-header";
+import { useStale } from "@/components/stale/stale-context";
+import { StaleProvider } from "@/components/stale/stale-provider";
 import { Callout } from "@/components/ui/callout";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Spinner } from "@/components/ui/spinner";
@@ -44,9 +46,11 @@ export const Gallery: FC = () => {
         />
       )}
       {state.status === "ready" && (
-        <CaptureMenuProvider>
-          <GalleryContent summary={state.summary} />
-        </CaptureMenuProvider>
+        <StaleProvider>
+          <CaptureMenuProvider>
+            <GalleryContent summary={state.summary} />
+          </CaptureMenuProvider>
+        </StaleProvider>
       )}
     </PageContainer>
   );
@@ -55,7 +59,8 @@ export const Gallery: FC = () => {
 type ContentProps = { summary: Summary };
 
 const GalleryContent: FC<ContentProps> = ({ summary }) => {
-  const items = useMemo(() => toItems(summary.results), [summary]);
+  const { ids: stale } = useStale();
+  const items = useMemo(() => toItems(summary.results, stale), [summary, stale]);
   const [filters, setFilters] = useState<Filters>({
     status: ALL,
     viewport: ALL,

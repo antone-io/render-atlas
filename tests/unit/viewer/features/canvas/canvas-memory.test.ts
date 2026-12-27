@@ -1,14 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  buildCanvasData,
+  buildCanvas,
   type CanvasItem,
   type PageSource,
   type StateSource,
 } from "../../../../../viewer/src/features/canvas/libs/layout.js";
 import {
   findSaved,
-  layoutFor,
   readMemory,
   savedItem,
   writeMemory,
@@ -32,7 +31,7 @@ const state = (route: string, label: string, file: string): StateSource => ({
   states: { hover: { file } },
 });
 const itemsOf = (results: PageSource[], states: StateSource[] = []): CanvasItem[] =>
-  buildCanvasData({ results, states }, () => null)[0]!.items;
+  buildCanvas({ results, states }, () => null)!.items;
 
 function memoryStorage(text: string | null = null): MemoryStorage {
   let data = text;
@@ -42,16 +41,15 @@ function memoryStorage(text: string | null = null): MemoryStorage {
 describe("canvas memory storage", () => {
   it("gives back what was saved", () => {
     const storage = memoryStorage();
-    const memory = {
-      pick: { locale: "fr", viewport: "mobile" },
-      item: savedItem(itemsOf([page("/a", "x")])[0]!),
-    };
-    writeMemory(storage, memory);
-    expect(readMemory(storage)).toEqual(memory);
+    const item = savedItem(itemsOf([page("/a", "x")])[0]!);
+    expect(item).toMatchObject({ route: "/a", locale: "fr", viewport: "desktop" });
+    writeMemory(storage, item);
+    expect(readMemory(storage)).toEqual(item);
+    writeMemory(storage, null);
+    expect(readMemory(storage)).toBeNull();
   });
 
   it("is empty without storage, with broken JSON, an unknown shape, or refused storage", () => {
-    const empty = { pick: null, item: null };
     const refused: MemoryStorage = {
       getItem: () => {
         throw new Error("denied");
@@ -60,11 +58,11 @@ describe("canvas memory storage", () => {
         throw new Error("full");
       },
     };
-    expect(readMemory(null)).toEqual(empty);
-    expect(readMemory(memoryStorage("{nope"))).toEqual(empty);
-    expect(readMemory(memoryStorage('{"pick":{"locale":1},"item":"x"}'))).toEqual(empty);
-    expect(readMemory(refused)).toEqual(empty);
-    expect(() => writeMemory(refused, empty)).not.toThrow();
+    expect(readMemory(null)).toBeNull();
+    expect(readMemory(memoryStorage("{nope"))).toBeNull();
+    expect(readMemory(memoryStorage('{"item":{"kind":"page","route":"/a"}}'))).toBeNull();
+    expect(readMemory(refused)).toBeNull();
+    expect(() => writeMemory(refused, null)).not.toThrow();
   });
 });
 
@@ -77,38 +75,44 @@ describe("findSaved", () => {
   it("finds the same capture at another index", () => {
     const after = itemsOf([page("/0", "x"), page("/a", "x"), page("/b", "x")]);
     const saved = savedItem(before.find((i) => i.title === "/b")!);
-    expect(after[findSaved(after, saved)]?.title).toBe("/b");
+    expect(findSaved(after, saved)?.title).toBe("/b");
   });
 
   it("uses the file to tell two elements with the same title apart, else takes the first", () => {
     const second = savedItem(before.find((i) => i.file === "2.png")!);
-    expect(before[findSaved(before, second)]?.file).toBe("2.png");
+    expect(findSaved(before, second)?.file).toBe("2.png");
     const renamed = itemsOf([page("/b", "x")], [state("/b", "Save", "9.png")]);
-    expect(renamed[findSaved(renamed, second)]?.file).toBe("9.png");
+    expect(findSaved(renamed, second)?.file).toBe("9.png");
   });
 
   it("falls back to the page of the route, then to nothing", () => {
     const saved = savedItem(before.find((i) => i.file === "1.png")!);
     const pages = itemsOf([page("/a", "x"), page("/b", "x")]);
-    expect(pages[findSaved(pages, saved)]?.title).toBe("/b");
-    expect(findSaved(itemsOf([page("/a", "x")]), saved)).toBe(-1);
-    expect(findSaved(before, null)).toBe(-1);
+    expect(findSaved(pages, saved)?.title).toBe("/b");
+    expect(findSaved(itemsOf([page("/a", "x")]), saved)).toBeUndefined();
+    expect(findSaved(before, null)).toBeUndefined();
   });
-});
 
-describe("layoutFor", () => {
-  const layouts = [
-    { locale: "en", viewport: "desktop" },
-    { locale: "en", viewport: "mobile" },
-    { locale: "fr", viewport: "desktop" },
-  ];
-
-  it("takes the choice, else the same viewport, else the same locale, else the first", () => {
-    expect(layoutFor(layouts, { locale: "fr", viewport: "desktop" })).toBe(layouts[2]);
-    expect(layoutFor(layouts, { locale: "fr", viewport: "mobile" })).toBe(layouts[1]);
-    expect(layoutFor(layouts, { locale: "fr", viewport: "tablet" })).toBe(layouts[2]);
-    expect(layoutFor(layouts, { locale: "de", viewport: "tablet" })).toBe(layouts[0]);
-    expect(layoutFor(layouts, null)).toBe(layouts[0]);
-    expect(layoutFor([], null)).toBeUndefined();
+  it("stays on the same view, else on the same viewport, else on the route", () => {
+    const at = (locale: string, viewport: string) => ({
+      ...page("/a", `${locale}-${viewport}`),
+      locale,
+      viewport,
+    });
+    const pages = itemsOf([at("en", "desktop"), at("en", "mobile"), at("fr", "mobile")]);
+    const saved = (locale: string, viewport: string) => ({
+      ...savedItem(itemsOf([page("/a", "x")])[0]!),
+      locale,
+      viewport,
+    });
+    expect(findSaved(pages, saved("fr", "mobile"))?.view).toMatchObject({
+      locale: "fr",
+      viewport: "mobile",
+    });
+    expect(findSaved(pages, saved("fr", "desktop"))?.view).toMatchObject({
+      locale: "en",
+      viewport: "desktop",
+    });
+    expect(findSaved(pages, saved("fr", "tablet"))?.view.route).toBe("/a");
   });
 });

@@ -1,53 +1,46 @@
-import type { CanvasLayout } from "./layout.js";
+import { pageId } from "../../../../../src/report/sources-types.ts";
 
-/** Couple langue et écran affiché. */
-export type CanvasPick = { locale: string; viewport: string };
+/**
+ * Note la page de chaque source avant `withPersona`, qui change la langue. `only` : seulement les
+ * sources de ces pages (filtre « Outdated »).
+ */
+export function withPageId<T extends { locale: string; viewport: string; persona?: string }>(
+  list: T[],
+  routeKeyOf: (source: T) => string | undefined,
+  only?: ReadonlySet<string> | null,
+): Array<T & { pageId?: string }> {
+  return list.flatMap((x) => {
+    const routeKey = routeKeyOf(x);
+    const id = routeKey === undefined ? undefined : pageId({ ...x, routeKey });
+    return only && !(id && only.has(id)) ? [] : [{ ...x, pageId: id }];
+  });
+}
 
-/** État de la recherche : terme, indices trouvés, résultat courant. */
-export type CanvasSearch = { q: string; hits: number[]; hit: number };
-
-export const NO_SEARCH: CanvasSearch = { q: "", hits: [], hit: -1 };
+/** État de la recherche : terme, nombre de captures trouvées, rang de celle qui est sélectionnée. */
+export type CanvasSearch = { q: string; hits: number; hit: number };
 
 /**
  * Personas (comptes de test) : la persona rejoint la langue (`fr · agence`). Chaque compte a
- * ainsi sa disposition et son choix dans le filtre de langue ; sans persona, rien ne change.
+ * ainsi sa ligne dans chaque section ; sans persona, rien ne change.
  */
 export function withPersona<T extends { locale: string; persona?: string }>(list: T[]): T[] {
   return list.map((x) => (x.persona ? { ...x, locale: `${x.locale} · ${x.persona}` } : x));
 }
 
-/** Compte des pages d'un couple langue et écran (compteur des filtres). */
-export function pagesOf(
-  layouts: Pick<CanvasLayout, "locale" | "viewport" | "sections">[],
-  locale: string,
-  viewport: string,
-): number {
-  return layouts.find((l) => l.locale === locale && l.viewport === viewport)?.sections.length ?? 0;
+/** Ordre des lignes d'une section : compte par compte, puis les langues dans l'ordre de la config. */
+export function localeOrder(locales: string[] = [], personas: string[] = []): string[] {
+  return personas.length ? personas.flatMap((p) => locales.map((l) => `${l} · ${p}`)) : locales;
 }
 
-/** Choix d'un filtre. Couple absent (pas de mobile en anglais, par exemple) : l'autre filtre suit. */
-export function nextPick(
-  layouts: CanvasPick[],
-  current: CanvasPick,
-  key: keyof CanvasPick,
-  value: string,
-): CanvasPick {
-  const next = { locale: current.locale, viewport: current.viewport, [key]: value };
-  if (!layouts.some((l) => l.locale === next.locale && l.viewport === next.viewport)) {
-    const other = key === "locale" ? "viewport" : "locale";
-    const found = layouts.find((l) => l[key] === value);
-    if (found) next[other] = found[other];
-  }
-  return next;
-}
-
-/** Compteur de la barre : « 3 images · 1 page ». */
-export function countText(images: number, pages: number): string {
-  return `${images} ${images === 1 ? "image" : "images"} · ${pages} ${pages === 1 ? "page" : "pages"}`;
+/** Compteur de la barre : « 318 images ». */
+export function countText(images: number): string {
+  return `${images} ${images === 1 ? "image" : "images"}`;
 }
 
 /** Position dans les résultats : « 2/5 », « no match », ou rien sans recherche. */
 export function hitsText(search: CanvasSearch): string {
   if (!search.q) return "";
-  return search.hits.length ? `${search.hit + 1}/${search.hits.length}` : "no match";
+  if (!search.hits) return "no match";
+  // Une autre capture est sélectionnée : seul le total a un sens.
+  return search.hit < 0 ? `${search.hits}` : `${search.hit + 1}/${search.hits}`;
 }

@@ -160,6 +160,20 @@ describe("context builders (canvas, Pages, States, Scenarios)", () => {
     });
   });
 
+  it("names the mocked responses and the scenario warnings", () => {
+    const base = { route: "/p", url: "http://localhost/p", locale: "en", viewport: "desktop" };
+    const text = formatCaptureContext(
+      pageContext({ ...base, file: "p.png", mocks: ["GetSite", "GET /api/me"] }),
+    );
+    expect(text).toContain("Mocked responses: GetSite, GET /api/me");
+    const sc = { ...base, title: "Open", name: "open", status: "ok" };
+    const warnings = ["mock never called: GetTypo"];
+    expect(
+      scenarioContext({ ...sc, mocks: ["GetSite"], warnings }, { file: "a.png" }),
+    ).toMatchObject({ mocks: ["GetSite"], warnings });
+    expect(formatCaptureContext(scenarioContext(sc, { file: "a.png" }))).not.toContain("Mocked");
+  });
+
   it("stateContext: page of the element, note or no visual change", () => {
     const it0 = {
       label: "Save",

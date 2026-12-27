@@ -5,7 +5,8 @@ import type { Row, Shot } from "../libs/rows";
 
 export type ViewerShot = { row: Row; shot: Shot };
 
-const keyOf = (row: Row, shot: Shot | undefined) => `${row.id}|${shot?.file}`;
+// La place de l'image et pas son fichier : une page refaite change de fichier, la vue reste ouverte.
+const keyOf = (row: Row, shot: Shot) => `${row.id}|${row.shots.indexOf(shot)}`;
 
 /**
  * Capture ouverte dans la visionneuse et navigation entre captures. La visionneuse parcourt les
@@ -29,7 +30,7 @@ export function useShotViewer(visible: Row[]) {
   const onPrev = useCallback(() => step(-1), [step]);
   const onNext = useCallback(() => step(1), [step]);
   const onClose = useCallback(() => setOpen(null), []);
-  const onOpen = useCallback((row: Row, shot: number) => setOpen(keyOf(row, row.shots[shot])), []);
+  const onOpen = useCallback((row: Row, shot: number) => setOpen(`${row.id}|${shot}`), []);
 
   return {
     current: shots[index],

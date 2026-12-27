@@ -21,6 +21,8 @@ interface TooltipProps {
   onShow?: () => boolean;
   /** Panneau de menu (modèle Coolify, `MENU_PANEL_CLASS`) sans flèche : carte riche (profil). */
   panel?: boolean;
+  /** Bulle montée seulement quand elle s'ouvre : pour des centaines de déclencheurs (canevas). */
+  lazy?: boolean;
 }
 
 interface TooltipPosition {
@@ -85,6 +87,7 @@ export default function Tooltip({
   triggerClassName,
   onShow,
   panel = false,
+  lazy = false,
 }: TooltipProps) {
   const [mounted, setMounted] = useState(false);
   const [isVisible, setIsVisible] = useState(false);
@@ -158,6 +161,7 @@ export default function Tooltip({
       </span>
 
       {mounted &&
+        (!lazy || isVisible) &&
         createPortal(
           <div
             ref={tooltipRef}

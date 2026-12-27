@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, type FC } from "react";
 import type { CanvasView } from "../hooks/use-canvas-view";
-import type { CanvasLayout } from "../libs/layout";
+import type { CanvasItem, CanvasLayout } from "../libs/layout";
 import { cn } from "@/libs/cn";
 import { FLOATING_PANEL_CLASS } from "@/libs/menu";
 import { miniScale, miniViewport } from "../libs/view";
@@ -14,7 +14,7 @@ const CAPTURE = "#454545";
 const ACCENT = "#a391ff"; // --color-brand-light
 const ACCENT_FILL = "rgb(163 145 255 / 0.14)";
 
-type Props = { layout: CanvasLayout; selected: number; view: CanvasView };
+type Props = { layout: CanvasLayout; selected?: CanvasItem; view: CanvasView };
 
 /** Mini-carte : fond dessiné une fois par disposition, cadre de la vue redessiné à chaque image. */
 export const Minimap: FC<Props> = ({ layout, selected, view }) => {
@@ -53,7 +53,7 @@ export const Minimap: FC<Props> = ({ layout, selected, view }) => {
       ctx.clearRect(0, 0, mini.width, mini.height);
       ctx.drawImage(base, 0, 0);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      const it = selected >= 0 ? layout.items[selected] : undefined;
+      const it = selected;
       if (it) {
         ctx.fillStyle = ACCENT;
         ctx.fillRect(

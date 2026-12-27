@@ -1,9 +1,18 @@
 // Imports relatifs seulement : fonctions pures testées par Vitest depuis la racine du dépôt.
 import { statusOf, type CaptureStatus } from "../../../../../src/report/status.ts";
+import { pageId } from "../../../../../src/report/sources-types.ts";
 import type { PageResult } from "../../../../../src/report/types.ts";
 
 /** `state` et non `status` : PageResult.status est déjà le code HTTP. */
-export type Item = PageResult & { id: string; group: string; state: CaptureStatus };
+export type Item = PageResult & {
+  id: string;
+  /** Page à refaire pour cette image. */
+  pageId: string;
+  group: string;
+  state: CaptureStatus;
+  /** Code changé depuis la capture. */
+  stale: boolean;
+};
 
 export type Filters = {
   status: string;
@@ -11,17 +20,22 @@ export type Filters = {
   locale: string;
   /** Persona (compte de test) ; `all` sans personas. */
   persona: string;
+  /** `outdated` : seulement les images obsolètes. Absent : toutes. */
+  code?: string;
   query: string;
 };
 
 export const ALL = "all";
+export const OUTDATED = "outdated";
 export const STATUS_ORDER: CaptureStatus[] = ["ok", "redirect", "warn", "loading", "failed"];
 
-export function toItems(results: PageResult[]): Item[] {
+export function toItems(results: PageResult[], stale?: ReadonlySet<string>): Item[] {
   return results
     .map((r, i) => ({
       ...r,
       id: `${i}`,
+      pageId: pageId(r),
+      stale: Boolean(stale?.has(pageId(r))),
       group: r.routeKey.split("/")[0] || "root",
       state: statusOf(r),
     }))
@@ -42,6 +56,7 @@ export function filterItems(items: Item[], filters: Filters, skip?: keyof Filter
       (skip === "status" || filters.status === ALL || item.state === filters.status) &&
       (skip === "viewport" || filters.viewport === ALL || item.viewport === filters.viewport) &&
       (skip === "locale" || filters.locale === ALL || item.locale === filters.locale) &&
+      (skip === "code" || filters.code !== OUTDATED || item.stale) &&
       (skip === "persona" || filters.persona === ALL || item.persona === filters.persona) &&
       (!query ||
         item.route.toLowerCase().includes(query) ||
@@ -66,7 +81,8 @@ export function uniqueValues(items: Item[], key: "viewport" | "locale" | "person
 }
 
 /** Persona en tête des métadonnées d'une capture : `agence · `, rien sans persona. */
-export const personaPrefix = (item: { persona?: string }) => (item.persona ? `${item.persona} · ` : "");
+export const personaPrefix = (item: { persona?: string }) =>
+  item.persona ? `${item.persona} · ` : "";
 
 /** Avertissements puis erreur d'une capture, dans l'ordre affiché sur la carte et la visionneuse. */
 export function captureNotes(item: Pick<Item, "warnings" | "error">): string[] {

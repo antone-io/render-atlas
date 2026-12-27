@@ -3,8 +3,10 @@
 import { useEffect, useState } from "react";
 
 import {
+  displayedReport,
   embeddedData,
   LIVE_EVENT,
+  REPORT_EVENT,
   reportUrl,
   setServedLive,
   setServedReport,
@@ -78,8 +80,26 @@ export function useAtlasJson<T>(file: string): AtlasJsonState<T> {
           });
         });
     };
+    // Rapport réécrit (pages rafraîchies) : la même version est relue, même si une autre capture est
+    // devenue le rapport courant. En échec, les données affichées restent.
+    const reread = () => {
+      const id = displayedReport();
+      fetch(id ? `/reports/${encodeURIComponent(id)}/${encodeURIComponent(file)}` : url, {
+        cache: "no-store",
+        signal: controller.signal,
+      })
+        .then(async (res) => {
+          const text = res.ok ? await res.text() : last;
+          if (!text || text === last) return;
+          last = text;
+          setState({ status: "ready", data: JSON.parse(text) as T });
+        })
+        .catch(() => undefined);
+    };
     load();
+    window.addEventListener(REPORT_EVENT, reread);
     return () => {
+      window.removeEventListener(REPORT_EVENT, reread);
       controller.abort();
       if (timer !== null) window.clearTimeout(timer);
     };

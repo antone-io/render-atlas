@@ -1,72 +1,53 @@
 import type { FC } from "react";
 import { Toolbar, ToolbarSpacer } from "@/components/layout/toolbar";
+import { RefreshAll } from "@/components/stale/refresh-all";
+import { Badge } from "@/components/ui/badge";
 import { SearchInput } from "@/components/ui/search-input";
 import { SegmentedFilter } from "@/components/ui/segmented-filter";
-import { formatDate } from "@/libs/format";
-import { pagesOf } from "../libs/filters";
-import type { CanvasLayout } from "../libs/layout";
 
 type Props = {
-  startedAt: string;
   count: string;
-  filters: { locale: string[]; viewport: string[] };
-  layouts: CanvasLayout[];
-  locale: string;
-  viewport: string;
-  onPick: (key: "locale" | "viewport", value: string) => void;
+  /** Images obsolètes : rien à montrer à 0, sauf si le filtre est choisi. */
+  stale: number;
+  outdated: boolean;
+  onOutdated: (on: boolean) => void;
   query: string;
   onQuery: (query: string) => void;
   hitsText: string;
   onStep: (dir: number) => void;
 };
 
-/** Barre du canevas : titre, compteur, filtres langue et écran, recherche. */
+/** Barre du canevas : titre, nombre d'images, images obsolètes, recherche. */
 export const CanvasToolbar: FC<Props> = ({
-  startedAt,
   count,
-  filters,
-  layouts,
-  locale,
-  viewport,
-  onPick,
+  stale,
+  outdated,
+  onOutdated,
   query,
   onQuery,
   hitsText,
   onStep,
 }) => (
   <Toolbar
-    label="Canvas filters"
-    className="shrink-0 gap-x-4 border-b border-chrome-border bg-app px-4 py-2.5 sm:px-6"
+    label="Canvas"
+    className="shrink-0 gap-x-3 border-b border-chrome-border bg-app px-4 py-2.5 sm:px-6"
   >
     <h1 className="text-ui font-semibold text-fg">Canvas</h1>
-    <span className="text-2xs whitespace-nowrap text-fg-faint tabular-nums">
-      {startedAt ? `${formatDate(startedAt)} · ` : ""}
+    <Badge tone="neutral" className="tabular-nums">
       {count}
-    </span>
-    {filters.locale.length > 1 && (
+    </Badge>
+    {(stale > 0 || outdated) && (
       <SegmentedFilter
-        label="Locale"
-        value={locale}
-        onChange={(v) => onPick("locale", v)}
-        options={filters.locale.map((v) => ({
-          value: v,
-          label: v,
-          count: pagesOf(layouts, v, viewport),
-        }))}
+        label="Code changes"
+        value={outdated ? "outdated" : "all"}
+        onChange={(value) => onOutdated(value === "outdated")}
+        options={[
+          { value: "all", label: "All" },
+          { value: "outdated", label: "Outdated", count: stale },
+        ]}
       />
     )}
-    {filters.viewport.length > 1 && (
-      <SegmentedFilter
-        label="Viewport"
-        value={viewport}
-        onChange={(v) => onPick("viewport", v)}
-        options={filters.viewport.map((v) => ({
-          value: v,
-          label: v,
-          count: pagesOf(layouts, locale, v),
-        }))}
-      />
-    )}
+    <RefreshAll count={stale} />
     <ToolbarSpacer />
     <SearchInput
       value={query}

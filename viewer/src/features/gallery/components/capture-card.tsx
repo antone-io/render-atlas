@@ -2,10 +2,12 @@ import type { FC } from "react";
 import { ImageOff } from "lucide-react";
 import { STATUS } from "@core/report/status";
 import { useCaptureMenu } from "@/components/capture-menu/capture-menu-context";
+import { StaleBadge } from "@/components/stale/stale-badge";
+import { MockedBadge } from "@/components/ui/mocked-badge";
 import { Tile } from "@/components/ui/card";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { pageContext } from "@/libs/capture-context";
-import { reportUrl } from "@/libs/report-source";
+import { shotUrl } from "@/libs/report-source";
 import { isNarrow, personaPrefix, type Item } from "../libs/items";
 import { CaptureNotes } from "./capture-notes";
 
@@ -16,6 +18,7 @@ export const CaptureCard: FC<Props> = ({ item, onOpen }) => {
   const onContextMenu = useCaptureMenu(
     pageContext(item),
     `${item.route}  ·  ${personaPrefix(item)}${item.locale} · ${item.viewport}`,
+    item.pageId,
   );
   return (
     // clip : l'image suit l'arrondi. Le menu clic droit est rendu hors de la tuile.
@@ -32,7 +35,7 @@ export const CaptureCard: FC<Props> = ({ item, onOpen }) => {
           // <img> et non next/image : les captures sont servies au runtime par `render-atlas view`,
           // leur taille est inconnue au build et l'export statique n'a pas d'optimiseur d'images.
           <img
-            src={reportUrl(item.file)}
+            src={shotUrl(item.file, item.capturedAt)}
             alt=""
             loading="lazy"
             decoding="async"
@@ -50,9 +53,13 @@ export const CaptureCard: FC<Props> = ({ item, onOpen }) => {
           <h3 className="min-w-0 truncate font-mono text-ui font-medium text-fg" title={item.route}>
             {item.route}
           </h3>
-          <StatusBadge tone={meta.tone} className="shrink-0 text-2xs text-fg-dim">
-            {meta.badge}
-          </StatusBadge>
+          <span className="flex shrink-0 items-center gap-2">
+            <StaleBadge id={item.pageId} />
+            <MockedBadge mocks={item.mocks} />
+            <StatusBadge tone={meta.tone} className="text-2xs text-fg-dim">
+              {meta.badge}
+            </StatusBadge>
+          </span>
         </div>
         <p className="text-2xs text-fg-faint tabular-nums">
           {personaPrefix(item)}

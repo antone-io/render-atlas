@@ -20,6 +20,7 @@ export { Field } from "./field";
 export { IconButton, type IconButtonProps } from "./icon-button";
 export { INPUT_CLASS, Input, Textarea, type InputProps, type TextareaProps } from "./input";
 export { Kbd } from "./kbd";
+export { MockedBadge } from "./mocked-badge";
 export { default as Modal } from "./modal";
 export { ModalBody } from "./modal-body";
 export { ModalFooter } from "./modal-footer";

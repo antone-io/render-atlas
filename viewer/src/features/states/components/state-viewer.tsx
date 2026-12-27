@@ -31,7 +31,7 @@ export const StateViewer: FC<Props> = ({ shot, position, scale, onPrev, onNext, 
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onPrev, onNext]);
-  const onContextMenu = useCaptureMenu(shot.context, shot.title);
+  const onContextMenu = useCaptureMenu(shot.context, shot.title, shot.pageId);
 
   const width = shot.width ?? natural;
   return (

@@ -27,8 +27,21 @@
 .section {
   position: absolute;
   background: var(--color-card, #121212);
-  border: calc(1px * var(--iz)) solid var(--color-hairline, rgb(255 255 255 / 0.08));
+  /* Pas de `border` : il décalerait les silhouettes posées dans la section. */
+  box-shadow: 0 0 0 calc(1px * var(--iz)) var(--color-hairline, rgb(255 255 255 / 0.08));
   border-radius: 24px;
+}
+/* Silhouettes des captures : vues de loin, à la place des images. */
+.shapes {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  fill: #363636;
+}
+.shapes .pages {
+  fill: #5c5c5c;
 }
 .item {
   position: absolute;
@@ -43,6 +56,22 @@
 }
 .item:hover {
   box-shadow: 0 0 0 calc(1px * var(--iz)) rgb(163 145 255 / 0.7);
+}
+/* Badge : taille d'écran constante à tout zoom, dans le coin haut droit de l'image. Au-dessus de
+   l'image voisine, qu'il touche quand il est à cheval sur le coin. */
+.badge {
+  position: absolute;
+  z-index: 1;
+  top: calc(6px * var(--iz));
+  right: calc(6px * var(--iz));
+  display: flex;
+  transform: scale(var(--iz));
+  transform-origin: 100% 0;
+}
+/* Petite image : à cheval sur le coin, pour en couvrir moins. */
+.badge.corner {
+  top: calc(-10px * var(--iz));
+  right: calc(-10px * var(--iz));
 }
 /* Résultat de recherche : anneau clair, distinct de la sélection violette. */
 .item.hit {
@@ -85,6 +114,11 @@
   pointer-events: none;
   line-height: 1.3;
 }
+.g {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--color-fg, oklch(96.12% 0 0));
+}
 .t {
   font-size: 15px;
   font-weight: 600;
@@ -94,6 +128,11 @@
   font-size: 13px;
   font-weight: 600;
   color: var(--color-fg-dim, oklch(76.99% 0 0));
+}
+.v {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-brand-light, #a391ff);
 }
 .r {
   font-size: 12px;
@@ -105,7 +144,9 @@
 }
 .zs .s,
 .zr .r,
-.zh .h {
+.zh .h,
+.zv .v,
+.zt .t {
   display: none;
 }
 .px img {

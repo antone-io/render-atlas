@@ -6,7 +6,9 @@ import {
   centerOnMini,
   easeOut,
   interpolate,
+  itemAt,
   MAX_Z,
+  nextCull,
   targetFor,
   wheelDelta,
   wheelZoomFactor,
@@ -14,6 +16,7 @@ import {
   zoomClasses,
   zoomReset,
   type Area,
+  type Cull,
   type View,
 } from "../libs/view";
 import styles from "../canvas.module.css";
@@ -23,17 +26,24 @@ type Options = {
   worldRef: RefObject<HTMLDivElement | null>;
   /** Panneau de sélection : la zone qu'il couvre ne compte pas pour cadrer. */
   panelRef: RefObject<HTMLElement | null>;
+  /** Captures posées, lues au clic : une silhouette (zoom arrière) n'a pas d'élément à elle. */
+  itemsRef: RefObject<Rect[]>;
   /**
    * Clic sur une capture (index) ou sur le vide (-1) ; `double` : second clic rapide.
-   * `point` : position du clic dans la fenêtre (menu de la capture).
    */
-  onTap: (index: number, double: boolean, point: { x: number; y: number }) => void;
+  onTap: (index: number, double: boolean) => void;
 };
 
 export type CanvasView = {
   /** Vue courante, lue par la mini-carte (pas d'état React : le déplacement ne rend rien). */
   view: RefObject<View>;
   zoom: number;
+  /** Partie du monde à monter ; null avant le premier cadrage. */
+  cull: Cull | null;
+  /** Capture sous un point de la fenêtre ; -1 dans le vide. */
+  hitTest: (clientX: number, clientY: number) => number;
+  /** Décale la vue sans animation : une disposition relancée garde le même repère à l'écran. */
+  shift: (dx: number, dy: number) => void;
   area: () => Area;
   go: (target: View, animate: boolean) => void;
   fit: (rect: Rect, pad: number, maxZ?: number, animate?: boolean) => void;
@@ -48,20 +58,36 @@ export type CanvasView = {
 
 /** Largeur libre à côté du panneau de sélection sous laquelle on cadre sur toute la vue. */
 const MIN_FREE_WIDTH = 240;
-const ZOOM_CLASSES = { zs: styles.zs, zr: styles.zr, zh: styles.zh, px: styles.px } as const;
+const ZOOM_CLASSES = {
+  zs: styles.zs,
+  zr: styles.zr,
+  zh: styles.zh,
+  zv: styles.zv,
+  zt: styles.zt,
+  px: styles.px,
+} as const;
 
 /**
  * Zoom (molette avec Ctrl, pincement), déplacement (glisser, Espace + glisser, molette), animations.
  * Un seul conteneur transformé : rien n'est recalculé par image au déplacement.
  */
-export function useCanvasView({ viewportRef, worldRef, panelRef, onTap }: Options): CanvasView {
+export function useCanvasView({
+  viewportRef,
+  worldRef,
+  panelRef,
+  itemsRef,
+  onTap,
+}: Options): CanvasView {
   const view = useRef<View>({ x: 0, y: 0, z: 1 });
   const onFrame = useRef<(() => void) | null>(null);
   const touched = useRef(false);
   const tapRef = useRef(onTap);
   const [zoom, setZoom] = useState(1);
+  const [cull, setCull] = useState<Cull | null>(null);
   const frame = useRef(0);
   const anim = useRef(0);
+  /** Arrivée de l'animation en cours. */
+  const goal = useRef<View | null>(null);
   const idle = useRef(0);
   const lastZ = useRef(0);
 
@@ -83,8 +109,11 @@ export function useCanvasView({ viewportRef, worldRef, panelRef, onTap }: Option
   const apply = useCallback(() => {
     frame.current = 0;
     const world = worldRef.current;
-    if (!world) return;
+    const vp = viewportRef.current;
+    if (!world || !vp) return;
     const { x, y, z } = view.current;
+    const size = { w: vp.clientWidth, h: vp.clientHeight };
+    setCull((prev) => nextCull(prev, { x, y, z }, size));
     world.style.transform = `translate(${x}px,${y}px) scale(${z})`;
     if (z !== lastZ.current) {
       lastZ.current = z;
@@ -99,7 +128,7 @@ export function useCanvasView({ viewportRef, worldRef, panelRef, onTap }: Option
     // Fin du mouvement : will-change retiré, le navigateur redessine net au zoom atteint.
     idle.current = window.setTimeout(() => world.classList.remove(styles.moving!), 200);
     onFrame.current?.();
-  }, [worldRef]);
+  }, [viewportRef, worldRef]);
 
   const schedule = useCallback(() => {
     if (!frame.current) frame.current = requestAnimationFrame(apply);
@@ -108,16 +137,19 @@ export function useCanvasView({ viewportRef, worldRef, panelRef, onTap }: Option
   const stopAnim = useCallback(() => {
     if (anim.current) cancelAnimationFrame(anim.current);
     anim.current = 0;
+    goal.current = null;
   }, []);
 
   const go = useCallback(
     (target: View, animate: boolean) => {
       stopAnim();
       if (!animate || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        // Tout de suite : le premier affichage ne passe pas par une vue à 100 %.
         view.current = target;
-        schedule();
+        apply();
         return;
       }
+      goal.current = target;
       const from = { ...view.current };
       const a = area();
       const t0 = performance.now();
@@ -126,10 +158,32 @@ export function useCanvasView({ viewportRef, worldRef, panelRef, onTap }: Option
         view.current = interpolate(from, target, a, easeOut(k));
         apply();
         anim.current = k < 1 ? requestAnimationFrame(step) : 0;
+        if (k >= 1) goal.current = null;
       };
       anim.current = requestAnimationFrame(step);
     },
-    [apply, area, schedule, stopAnim],
+    [apply, area, stopAnim],
+  );
+
+  const shift = useCallback(
+    (dx: number, dy: number) => {
+      // Animation en cours : aller à son arrivée, sinon la vue resterait à mi-chemin.
+      const from = goal.current ?? view.current;
+      stopAnim();
+      view.current = { ...from, x: from.x + dx, y: from.y + dy };
+      apply();
+    },
+    [apply, stopAnim],
+  );
+
+  const hitTest = useCallback(
+    (clientX: number, clientY: number) => {
+      const r = viewportRef.current?.getBoundingClientRect();
+      if (!r) return -1;
+      const { x, y, z } = view.current;
+      return itemAt(itemsRef.current, (clientX - r.left - x) / z, (clientY - r.top - y) / z);
+    },
+    [viewportRef, itemsRef],
   );
 
   const fit = useCallback(
@@ -183,10 +237,11 @@ export function useCanvasView({ viewportRef, worldRef, panelRef, onTap }: Option
 
     const onDown = (e: PointerEvent) => {
       if (e.button !== 0 && e.button !== 1) return;
+      // Bouton posé sur une capture (badge « Outdated ») : son clic lui revient.
+      if ((e.target as Element | null)?.closest?.("[data-canvas-action]")) return;
       stopAnim();
       const active = document.activeElement;
       if (active instanceof HTMLElement && active !== document.body) active.blur();
-      const it = (e.target as HTMLElement).closest<HTMLElement>("[data-i]");
       drag = {
         id: e.pointerId,
         sx: e.clientX,
@@ -195,7 +250,7 @@ export function useCanvasView({ viewportRef, worldRef, panelRef, onTap }: Option
         y: view.current.y,
         moved: false,
         pan: space || e.button === 1,
-        i: it ? Number(it.dataset.i) : -1,
+        i: hitTest(e.clientX, e.clientY),
       };
       vp.setPointerCapture(e.pointerId);
       if (drag.pan) vp.classList.add(styles.grabbing!);
@@ -224,7 +279,7 @@ export function useCanvasView({ viewportRef, worldRef, panelRef, onTap }: Option
       const now = performance.now();
       const double = d.i >= 0 && tap.i === d.i && now - tap.t < 400;
       tap = double ? { i: -1, t: 0 } : { i: d.i, t: now };
-      tapRef.current(d.i, double, { x: e.clientX, y: e.clientY });
+      tapRef.current(d.i, double);
     };
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
@@ -314,7 +369,21 @@ export function useCanvasView({ viewportRef, worldRef, panelRef, onTap }: Option
       frame.current = 0;
       window.clearTimeout(idle.current);
     };
-  }, [viewportRef, schedule, stopAnim]);
+  }, [viewportRef, hitTest, schedule, stopAnim]);
 
-  return { view, zoom, area, go, fit, zoomBy, zoomTo100, centerMini, onFrame, touched };
+  return {
+    view,
+    zoom,
+    cull,
+    hitTest,
+    shift,
+    area,
+    go,
+    fit,
+    zoomBy,
+    zoomTo100,
+    centerMini,
+    onFrame,
+    touched,
+  };
 }

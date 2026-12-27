@@ -2,9 +2,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   currentReportId,
+  displayedReport,
   reportIdFrom,
   reportUrl,
   setServedReport,
+  shotUrl,
   withReport,
 } from "../../../../viewer/src/libs/report-source.js";
 
@@ -57,9 +59,39 @@ describe("reportUrl", () => {
   });
 });
 
+describe("shotUrl", () => {
+  it("changes when the image is taken again in the same file, also in file://", () => {
+    const first = "2026-12-27T08:40:00.000Z";
+    const second = "2026-12-27T08:41:30.000Z";
+    page("");
+    expect(shotUrl("fr/a b.png", first)).toBe("/atlas/fr/a%20b.png?v=2026-12-27T08%3A40%3A00.000Z");
+    expect(shotUrl("fr/a.png", second)).not.toBe(shotUrl("fr/a.png", first));
+    page("", {});
+    expect(shotUrl("fr/a.png", first)).toBe("fr/a.png?v=2026-12-27T08%3A40%3A00.000Z");
+  });
+
+  it("is the plain address in a report without dates", () => {
+    page("");
+    expect(shotUrl("fr/a.png")).toBe("/atlas/fr/a.png");
+  });
+});
+
 describe("withReport", () => {
   it("adds the version to a view link, or leaves the link alone", () => {
     expect(withReport("/canvas/", "2026-12-05_2130")).toBe("/canvas/?report=2026-12-05_2130");
     expect(withReport("/canvas/", null)).toBe("/canvas/");
+  });
+});
+
+describe("displayedReport", () => {
+  it("is the version of the URL, else the one of the data, decoded", () => {
+    page("?report=one");
+    setServedReport("two");
+    expect(displayedReport()).toBe("one");
+    page("");
+    setServedReport("2026-12-05_2130_%C3%A9");
+    expect(displayedReport()).toBe("2026-12-05_2130_é");
+    setServedReport(null);
+    expect(displayedReport()).toBeNull();
   });
 });
