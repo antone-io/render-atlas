@@ -73,6 +73,7 @@ render-atlas [capture] [options]     capture every route, write summary.json
 render-atlas view [report-dir]       serve the gallery on 127.0.0.1 (latest report by default)
 render-atlas report [report-dir]     write the gallery pages again (after a package update)
 render-atlas refresh [report-dir] [page…]   capture again the pages whose code changed (or these pages)
+                                              --variants hover,focus: add these states to the pages
 render-atlas ui                      launcher page: pick options, run a capture, open its gallery
 ```
 
@@ -772,6 +773,8 @@ view then show an "Outdated" badge. Its tooltip names the changed files.
 - **Capture one page again**: click the badge, or "Capture again" in the selection panel of the canvas.
 - **Capture any page again**, outdated or not: right click its image, then "Capture again". It works in
   Pages, States, Scenarios and the canvas. The whole page is captured again, with its states and scenarios.
+- **Capture a whole section or a group again**: right click the section in the [canvas](#canvas), or
+  select several captures there.
 - **Refresh all**: the button in the toolbar gives the number of images.
 - **See only these images**: the "Outdated" filter.
 
@@ -795,6 +798,11 @@ paths, `tsconfig.json` aliases, styles, `import()`, the messages of the locale, 
 package. The content is compared, not the date: an uncommitted change counts, a file put back as it was
 does not. A layout used by every page makes every page outdated: the tooltip of "Refresh all" shows
 this cause.
+
+**Code never loaded.** A closed popup, search box or panel loaded with `import()` or `next/dynamic` does not
+count for a page that never opened it: render-atlas reads in the browser which files the page loaded, its
+states and scenarios included. This needs `next dev --webpack`. With Turbopack, every `import()` counts.
+A page that redirects to another page of the report tracks the code of both.
 
 **Shared files.** Two kinds of file are used by every page, but not in full. Only the part that a page
 uses counts for this page:
@@ -822,7 +830,8 @@ sources: {
 render-atlas config and its scenarios. A class name or a message key that only your API knows is not seen
 in a shared file. A report made before this feature has no hash: its images are never called outdated, and
 the canvas panel says "Unknown". A report made before the "Shared files" rule compares these files in
-full, until its pages are captured again.
+full, until its pages are captured again: the same goes for "Code never loaded". A shared component that
+the page did load (a button, a header) still counts in full, even for a change that the image does not show.
 
 ## States
 
@@ -892,6 +901,7 @@ type StatesJson = {
     frame?: string; // iframe of the element (statesFrames)
     reveal?: "hover" | "focus"; // hidden at rest, shown by a parent
     shownBy?: { trigger: string; text: string; action: "hover" | "click" }; // content shown by JS
+    variants?: true; // captured for this page only (`refresh --variants`)
   }>;
   pages: Array<{
     route;
@@ -911,6 +921,25 @@ type StatesJson = {
 
 PNG files: `states/<locale>/<viewport>/<routeKey>/<file>-<state>.png`.
 
+### Variants of one page
+
+With `render-atlas ui`, right click a capture, then **Variants**: Hover, Focus, Active, Open menus, Tooltips
+or All variants. The states of this page only (same locale, viewport and account) are captured and added to the
+report, also when it was made without `--states`. The same from the command line:
+
+```bash
+npx render-atlas refresh reports/screenshots/2026-12-05_2130 fr/desktop/pricing --variants hover,focus
+```
+
+`--variants` takes `hover`, `focus`, `active`, `open` (menus and their first item), `tooltip`, or `all`.
+
+- The image of the page and the rest state of these elements are captured again too. The other states of the
+  page, its scenarios and the other pages stay as they are.
+- A type already captured on another page is captured here as well (field `variants: true`).
+- An element with none of the chosen states (no tooltip, for example) is not added.
+- "Capture again" uses the settings of the first capture. In a report made without `--states`, it leaves the
+  variants as they are. With `--states`, it replaces the states of the page.
+
 ## Canvas
 
 The gallery has a **Canvas** tab (`canvas.html`): every capture of the report in one infinite,
@@ -927,20 +956,36 @@ filter is "Outdated" (see [Outdated images](#outdated-images)).
 From far away, small captures are plain shapes: the images load when you zoom in. Search takes
 several words, in any order: `projects mobile fr`.
 
-| Action                          | Effect                                      |
-| ------------------------------- | ------------------------------------------- |
-| Drag, Space + drag, wheel       | Pan                                         |
-| Ctrl + wheel, pinch             | Zoom around the pointer                     |
-| `+`, `-`                        | Zoom in, zoom out                           |
-| `Shift+1`, `Shift+0`, `Shift+2` | Fit all, zoom to 100 %, fit the selection   |
-| Click                           | Select a capture, open its menu (below)     |
-| Double click                    | Fit the capture                             |
-| `/`, Enter, Shift+Enter         | Search captures, next match, previous match |
-| `Esc`                           | Close the menu, then clear the selection    |
-| Minimap (bottom right)          | Click or drag to move the view              |
+| Action                          | Effect                                                   |
+| ------------------------------- | -------------------------------------------------------- |
+| Drag, Space + drag, wheel       | Pan                                                      |
+| Ctrl + wheel, pinch             | Zoom around the pointer                                  |
+| `+`, `-`                        | Zoom in, zoom out                                        |
+| `Shift+1`, `Shift+0`, `Shift+2` | Fit all, zoom to 100 %, fit the selection                |
+| Click                           | Select a capture                                         |
+| Shift + click, Ctrl + click     | Add a capture to the selection, or remove it             |
+| Checkbox of a hovered capture   | The same, without the keyboard                           |
+| Shift + drag                    | Add every capture the frame touches                      |
+| Right click on a capture        | Open its menu (below)                                    |
+| Right click on a section        | Capture the whole section again (below)                  |
+| Double click                    | Fit the capture                                          |
+| `/`, Enter, Shift+Enter         | Search captures, next match, previous match              |
+| `Esc`                           | Close the menu, cancel the frame, or clear the selection |
+| Minimap (bottom right)          | Click or drag to move the view                           |
+
+With two captures or more, the panel shows their number and acts on all of them: **Copy context** (one
+block per capture), **Copy paths** (one path per line), **Capture N pages again** (with
+`render-atlas ui`, each page once), **Fit** and **Clear selection**. The checkbox needs a capture at
+least 40 px wide on the screen: zoom in, or use Shift + click.
+
+The menu of a section opens on its background or its title, with `render-atlas ui`. **Capture section
+again** redoes every page of the route shown there: all locales, viewports and accounts. **Variants**
+adds interaction states to the same pages. With the "Outdated" filter on, the section has only its
+outdated pages.
 
 The capture menu has **Copy context**, **Copy image path**, **Open image** and, with `render-atlas ui`,
-**Capture again** (see [Outdated images](#outdated-images)). Copy context writes
+**Capture again** (see [Outdated images](#outdated-images)) and **Variants**
+(see [Variants of one page](#variants-of-one-page)). Copy context writes
 the same text format as Render Picker (`[renderAtlas]`, then one `Key: value` line per known field),
 ready to paste to an agent. `File:` (absolute path) is there only when the page is opened with
 `file://`:
