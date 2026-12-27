@@ -7,7 +7,7 @@ import { CaptureMenu } from "@/components/capture-menu/capture-menu";
 import { useStale } from "@/components/stale/stale-context";
 import { EmptyState } from "@/components/ui/empty-state";
 import { anchorTo, elementBox, type Anchor } from "@/libs/anchor";
-import { embeddedData } from "@/libs/report-source";
+import { displayedReport, embeddedData } from "@/libs/report-source";
 import { useCanvasView } from "../hooks/use-canvas-view";
 import {
   buildCanvas,
@@ -20,7 +20,15 @@ import {
   type StateSource,
 } from "../libs/layout";
 import { countText, hitsText, localeOrder, withPageId, withPersona } from "../libs/filters";
-import { findSaved, readMemory, savedItem, writeMemory } from "../libs/memory";
+import {
+  findSaved,
+  readMemory,
+  readView,
+  savedItem,
+  viewBack,
+  writeMemory,
+  writeView,
+} from "../libs/memory";
 import { addIds, boundsOf, idsIn, pagesOf, toggleId } from "../libs/selection";
 import {
   MAX_Z,
@@ -79,8 +87,11 @@ export const CanvasContent: FC<Props> = ({ summary, states, scenarios }) => {
   );
   useEffect(() => () => cancelAnimationFrame(flush.current), []);
 
-  const { ids: stale, canRefresh } = useStale();
-  const [outdated, setOutdated] = useState(false);
+  const { report: staleReport, ids: stale, canRefresh, refreshing } = useStale();
+  /** Vue d'avant le rechargement de la page, à remettre une fois. */
+  const [savedView] = useState(() => readView(tabStorage(), displayedReport()));
+  const viewToRestore = useRef(savedView);
+  const [outdated, setOutdated] = useState(savedView?.outdated ?? false);
   /** Filtre « Outdated » : seulement ces pages, null pour tout. */
   const only = outdated ? stale : null;
   const layout = useMemo(() => {
@@ -203,7 +214,7 @@ export const CanvasContent: FC<Props> = ({ summary, states, scenarios }) => {
     onTap,
     onFrameSelect,
   });
-  const { area, fit, hitTest, shift, touched, zoomBy, zoomTo100 } = view;
+  const { area, fit, go, hitTest, shift, touched, zoomBy, zoomTo100 } = view;
   const viewRef = view.view;
 
   // Disposition relancée (capture en direct, image mesurée). Vue pas encore bougée : tout voir, ou
@@ -216,12 +227,22 @@ export const CanvasContent: FC<Props> = ({ summary, states, scenarios }) => {
     if (!layout) return;
     if (before && touched.current) {
       const rect = visibleRect(viewRef.current, area());
-      const chosen = before.items.find((it) => it.id === selectedId);
-      const mark = chosen && overlaps(chosen, rect) ? chosen : nearestItem(before.items, rect);
+      // Repère encore là : avec le filtre « Outdated », une page rafraîchie s'en va.
+      const kept = before.items.filter((it) => byId.has(it.id));
+      const chosen = kept.find((it) => it.id === selectedId);
+      const mark = chosen && overlaps(chosen, rect) ? chosen : nearestItem(kept, rect);
       const now = mark && byId.get(mark.id);
       if (!mark || !now || (now.x === mark.x && now.y === mark.y)) return;
       const { z } = viewRef.current;
       shift((mark.x - now.x) * z, (mark.y - now.y) * z);
+      return;
+    }
+    const back = viewToRestore.current;
+    if (back) {
+      viewToRestore.current = null;
+      framed.current = null;
+      touched.current = back.touched;
+      go(viewBack(items, back), false);
       return;
     }
     const kept = framed.current === null ? undefined : byId.get(framed.current);
@@ -231,6 +252,30 @@ export const CanvasContent: FC<Props> = ({ summary, states, scenarios }) => {
       fit(layout.bounds, 48, MAX_Z, false);
     // Seule la disposition compte : une sélection ne recadre pas la vue.
   }, [layout]);
+
+  // Départ de la page (rechargement, autre onglet de la galerie) : la vue est gardée.
+  useEffect(() => {
+    const save = () => {
+      // Rien d'affiché encore : la vue gardée reste celle d'avant.
+      if (!shown.current) return;
+      const view = viewRef.current;
+      const mark = nearestItem(shown.current.items, visibleRect(view, area()));
+      writeView(tabStorage(), {
+        report: displayedReport(),
+        view,
+        touched: touched.current,
+        outdated,
+        mark: mark ? { id: mark.id, x: mark.x, y: mark.y } : null,
+      });
+    };
+    window.addEventListener("pagehide", save);
+    return () => window.removeEventListener("pagehide", save);
+  }, [area, outdated, touched, viewRef]);
+
+  // Pages en cours de capture : leur nouvelle taille ne doit pas recadrer la vue.
+  useEffect(() => {
+    if (refreshing.size) touched.current = true;
+  }, [refreshing, touched]);
 
   // Cadrer après le rendu : le panneau de sélection doit être affiché pour calculer la zone libre.
   useEffect(() => {
@@ -246,6 +291,7 @@ export const CanvasContent: FC<Props> = ({ summary, states, scenarios }) => {
       // Autre contenu : la vue se recadre sur lui, comme à l'ouverture.
       touched.current = false;
       framed.current = null;
+      viewToRestore.current = null;
       setOutdated(on);
     },
     [touched],
@@ -398,7 +444,8 @@ export const CanvasContent: FC<Props> = ({ summary, states, scenarios }) => {
           </div>
           <div ref={frameRef} className={styles.frame} hidden />
         </div>
-        {!layout && (
+        {/* Filtre remis au rechargement : la liste des images obsolètes n'est pas encore lue. */}
+        {!layout && !(outdated && !staleReport) && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
             <EmptyState
               icon={outdated ? <CircleCheck /> : <ImageOff />}

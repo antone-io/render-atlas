@@ -956,6 +956,9 @@ filter is "Outdated" (see [Outdated images](#outdated-images)).
 From far away, small captures are plain shapes: the images load when you zoom in. Search takes
 several words, in any order: `projects mobile fr`.
 
+Reload the page: the canvas comes back at the same place, with the same zoom and filter. The view also
+stays in place while pages are captured again.
+
 | Action                          | Effect                                                   |
 | ------------------------------- | -------------------------------------------------------- |
 | Drag, Space + drag, wheel       | Pan                                                      |

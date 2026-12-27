@@ -1,10 +1,10 @@
-# Tests - tests/unit/viewer (23 fichiers, 220 tests)
+# Tests - tests/unit/viewer (23 fichiers, 223 tests)
 
 Miroir de `viewer/src/` (galerie Next.js). Seules les fonctions pures (`libs/`) sont testées ici.
 
 ## Sous-dossiers
 
-- `features/canvas/` : disposition (toutes les vues dans un monde), zoom, captures montées, mini-carte, recherche, persona jointe à la langue, capture gardée entre deux versions, sélection de plusieurs captures (5 fichiers, 74 tests)
+- `features/canvas/` : disposition (toutes les vues dans un monde), zoom, captures montées, mini-carte, recherche, persona jointe à la langue, capture gardée entre deux versions, sélection de plusieurs captures (5 fichiers, 77 tests)
 - `features/gallery/` : vue Pages (liste des captures, filtres, compteurs de l'en-tête, filtre « Account ») (1 fichier, 16 tests)
 - `features/launcher/` : lanceur `render-atlas ui` (formulaire et sa mémoire, commande équivalente, log du run, personas, nom, « Whole app ») (6 fichiers, 59 tests)
 - `features/scenarios/` : erreurs d'étape, filtres, chiffres de l'en-tête, filtre « Account » (3 fichiers, 23 tests)

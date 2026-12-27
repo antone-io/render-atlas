@@ -9,9 +9,13 @@ import {
 import {
   findSaved,
   readMemory,
+  readView,
   savedItem,
+  viewBack,
   writeMemory,
+  writeView,
   type MemoryStorage,
+  type SavedView,
 } from "../../../../../viewer/src/features/canvas/libs/memory.js";
 
 const page = (route: string, dir: string): PageSource => ({
@@ -114,5 +118,39 @@ describe("findSaved", () => {
       viewport: "desktop",
     });
     expect(findSaved(pages, saved("fr", "tablet"))?.view.route).toBe("/a");
+  });
+});
+
+describe("saved view", () => {
+  const saved: SavedView = {
+    report: "r1",
+    view: { x: -120, y: 40, z: 0.5 },
+    touched: true,
+    outdated: false,
+    mark: { id: "a", x: 100, y: 200 },
+  };
+
+  it("comes back for the same report only", () => {
+    const storage = memoryStorage();
+    writeView(storage, saved);
+    expect(readView(storage, "r1")).toEqual(saved);
+    expect(readView(storage, "r2")).toBeNull();
+    expect(readView(storage, null)).toBeNull();
+  });
+
+  it("is empty with broken JSON, an unknown shape or no storage", () => {
+    expect(readView(null, "r1")).toBeNull();
+    expect(readView(memoryStorage("{nope"), "r1")).toBeNull();
+    const broken = { ...saved, view: { x: 1, y: null, z: 1 } };
+    expect(readView(memoryStorage(JSON.stringify(broken)), "r1")).toBeNull();
+    const flat = { ...saved, view: { x: 1, y: 1, z: 0 } };
+    expect(readView(memoryStorage(JSON.stringify(flat)), "r1")).toBeNull();
+  });
+
+  it("is exact when nothing moved, and follows its capture when the layout changed", () => {
+    const at = (x: number, y: number) => [{ ...itemsOf([page("/a", "x")])[0]!, id: "a", x, y }];
+    expect(viewBack(at(100, 200), saved)).toEqual(saved.view);
+    expect(viewBack(at(300, 100), saved)).toEqual({ x: -220, y: 90, z: 0.5 });
+    expect(viewBack([], saved)).toEqual(saved.view);
   });
 });
