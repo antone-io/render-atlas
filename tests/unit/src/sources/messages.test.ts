@@ -50,6 +50,19 @@ describe("usedMessages", () => {
     expect(used(`await getTranslations({ locale, namespace: "status" }); t(state)`)).toEqual(all);
   });
 
+  it("reads a choice between two known keys as these keys only", () => {
+    expect(used("t(`status.${ok ? 'done' : 'open'}`)")).toEqual(["status.open", "status.done"]);
+    expect(used("t(`cart.${ok ? 'title' : 'none'}`)")).toEqual(["cart.title"]);
+    expect(used(`useTranslations("cart"); t(ok ? "title" : "none")`)).toEqual(["cart.title"]);
+  });
+
+  it("sees other computed keys, whatever the name of the function", () => {
+    const all = ["status.open", "status.done"];
+    for (const call of ["t(a ?? b)", "t(state as Key)", "t(getKey())", "t(`${id}Title`)"])
+      expect(used(`const t = useTranslations("status"); ${call}`), call).toEqual(all);
+    expect(used(`const say = useTranslations("status"); say(state)`)).toEqual(all);
+  });
+
   it("uses the file name as a namespace", () => {
     const messages = parseMessages(`{ "title": "Cart", "other": "x" }`)!;
     const uses = parseUses(`useTranslations("cart"); t("title")`);

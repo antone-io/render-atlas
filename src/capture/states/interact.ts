@@ -3,7 +3,7 @@ import path from "node:path";
 
 import type { Frame, Page } from "playwright";
 
-import type { StateKey, StatesItem } from "../../report/states-types.js";
+import type { StateKey, StatesItem, VariantKey } from "../../report/states-types.js";
 import type { Collected } from "./collect.js";
 import {
   adoptPanelItems,
@@ -30,11 +30,14 @@ import { clipAround, isSameRender, MIN_CLIP, type Rect, type Viewport } from "./
 
 export const MARGIN = 8;
 export const PANEL_MARGIN = 16;
-const FORCED: Array<{ state: StateKey; pseudo: string[]; field?: string[] }> = [
+const FORCED: Array<{ state: VariantKey; pseudo: string[]; field?: string[] }> = [
   { state: "hover", pseudo: ["hover"] },
   { state: "focus", pseudo: ["focus-visible"], field: ["focus", "focus-visible"] },
   { state: "active", pseudo: ["hover", "active"] },
 ];
+/** États forcés demandés (`only` absent : tous). Aucun : pas d'éléments à capturer dans un menu ouvert. */
+export const forcedKeys = (wants: StatesContext["wants"]) =>
+  FORCED.map(({ state }) => state).filter(wants);
 /** Ancêtres essayés pour révéler un élément montré au survol de son parent. */
 const REVEAL_DEPTH = 8;
 /** Marqueur de la collecte des items d'un menu ouvert (distinct de `ATTR`). */
@@ -61,6 +64,8 @@ export type StatesContext = {
   collect: (frame: Frame, attr: string) => Promise<Collected[]>;
   /** Enregistre un élément trouvé en cours de route (item de menu) : entrée à capturer, ou null (déjà vu, limite). */
   register: (el: Collected, frame: Frame) => StatesItem | null;
+  /** État demandé ? Toujours vrai avec `--states`, au choix avec `refresh --variants`. */
+  wants: (key: VariantKey) => boolean;
   /** Sélecteurs ignorés et attribut du nom de composant (config). */
   ignore: string[];
   componentAttribute: string;
@@ -283,6 +288,7 @@ export async function forcedStates(ctx: StatesContext, target: Target): Promise<
       writeShot(ctx, entry, "rest", rest, clip);
       for (const { state, pseudo, field } of FORCED) {
         if (el.disabled) break;
+        if (!ctx.wants(state)) continue;
         await force(el.isField && field ? field : pseudo);
         const image = await render();
         if (isSameRender(await diffPixels(page, rest, image), ctx.density))
@@ -465,6 +471,8 @@ async function menuItems(ctx: StatesContext, target: Target, depth: number): Pro
   const subs: Target[] = [];
   for (const found1 of found.filter((f) => kept.has(f.id))) {
     const el = { ...found1, id: prefix + found1.id };
+    // Menus seuls demandés : un item ne compte que s'il ouvre un sous-menu.
+    if (!el.openable && !forcedKeys(ctx.wants).length) continue;
     const entry = ctx.register(el, frame);
     if (!entry) continue;
     const item = { entry, el, frame };

@@ -164,6 +164,12 @@ describe("staleReport", () => {
       expect(stalePages(report)).toEqual(["en/desktop/about"]);
     });
 
+    it("ignores the order of the texts", () => {
+      capture();
+      writeFile(tmp.dir, "src/app/en.json", JSON.stringify({ about: "About", card: "Card" }));
+      expect(stalePages(report)).toEqual([]);
+    });
+
     it("counts the whole file when it is broken, or in an older report", () => {
       capture();
       writeFile(tmp.dir, "src/app/globals.css", ".card {");

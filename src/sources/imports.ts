@@ -13,12 +13,28 @@ export const importsFrom = (file: string): "script" | "style" | null => {
 const STATIC =
   /\b(?:import|export)\b(?!\s*type\b)\s*(?:[\w$*\s,]*(?:\{[^{}]*\})?[\w$*\s,]*\bfrom\s*)?["']([^"'\n]+)["']/g;
 const DYNAMIC = /\b(?:import|require)\s*\(\s*(?:\/\*[\s\S]*?\*\/\s*)*(["'`])([^"'`\n]+)\1/g;
+const LAZY = /\bimport\s*\(\s*(?:\/\*[\s\S]*?\*\/\s*)*(["'`])([^"'`\n]+)\1/g;
+/** `import { type A, type B } from "x"` : rien n'est importé pour de vrai. */
+const ONLY_TYPES = /^(?:import|export)\s*\{\s*(?:type\s+[\w$\s]+,?\s*)+\}/;
 const STYLES = [
   /@import\s+(?:url\(\s*)?["']?([^"')\s;]+)/g,
   /@(?:use|forward|config|plugin|reference)\s+["']([^"']+)["']/g,
   /\burl\(\s*["']?([^"')]+?)["']?\s*\)/g,
   /\bcomposes:[^;{}]*\bfrom\s+["']([^"']+)["']/g,
 ];
+
+const staticImports = (source: string) =>
+  [...source.matchAll(STATIC)].filter((m) => !ONLY_TYPES.test(m[0])).map((m) => m[1]!);
+
+/** Chemins chargés à la demande seulement (`import()`) : une fenêtre fermée ne les charge pas. */
+export function parseLazyImports(file: string, source: string): Set<string> {
+  if (importsFrom(file) !== "script") return new Set();
+  const always = new Set([
+    ...staticImports(source),
+    ...[...source.matchAll(DYNAMIC)].filter((m) => m[0].startsWith("require")).map((m) => m[2]!),
+  ]);
+  return new Set([...source.matchAll(LAZY)].map((m) => m[2]!).filter((s) => !always.has(s)));
+}
 
 /**
  * Chemins importés par un fichier, lus en texte (sans l'exécuter ni l'analyser) : le paquet reste
@@ -29,10 +45,7 @@ export function parseImports(file: string, source: string): string[] {
   const kind = importsFrom(file);
   if (kind === "script")
     return [
-      ...new Set([
-        ...[...source.matchAll(STATIC)].map((m) => m[1]!),
-        ...[...source.matchAll(DYNAMIC)].map((m) => m[2]!),
-      ]),
+      ...new Set([...staticImports(source), ...[...source.matchAll(DYNAMIC)].map((m) => m[2]!)]),
     ];
   if (kind !== "style") return [];
   const found = STYLES.flatMap((re) => [...source.matchAll(re)].map((m) => m[1]!));

@@ -76,10 +76,18 @@ describe("usedCss", () => {
     ]);
   });
 
+  it("reads escaped names and variants set on a parent", () => {
+    const css = String.raw`.md\:w-1\.5 { top: 0 } @custom-variant pressed (&:active);`;
+    expect(used(css, `"md:w-1.5"`)).toEqual([String.raw`.md\:w-1\.5{top:0}`]);
+    expect(used(css, `"group-pressed:flex"`)).toEqual(["@custom-variantpressed(&:active)"]);
+  });
+
   it("takes the names built in the code, and the classes of an imported package", () => {
     const css = ".btn-lg { top: 0 } .recharts-line { top: 1px } :root { --tone-a: red }";
     expect(used(css, "`btn-${size} ${`var(--tone-${tone})`}`")).toHaveLength(2);
     expect(used(css, `"btn-" + size`)).toEqual([".btn-lg{top:0}"]);
     expect(used(css, "", ["recharts"])).toEqual([".recharts-line{top:1px}"]);
+    // Le paquet pose aussi les autres classes de la règle.
+    expect(used(".recharts-line .tick { top: 0 }", "", ["recharts"])).toHaveLength(1);
   });
 });

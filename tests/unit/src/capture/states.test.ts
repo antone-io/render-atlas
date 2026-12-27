@@ -4,6 +4,7 @@ import path from "node:path";
 import { chromium } from "playwright";
 import { afterEach, describe, expect, it } from "vitest";
 
+import type { VariantKey } from "../../../../src/report/states-types.js";
 import type { Job } from "../../../../src/capture/jobs.js";
 import { captureStates, frameLabel, writeStatesJson } from "../../../../src/capture/states.js";
 import { collectElements, type Collected } from "../../../../src/capture/states/collect.js";
@@ -13,6 +14,7 @@ import {
   isSameRender,
   recordPage,
   registerElement,
+  seedStates,
   storeFor,
   takeStates,
 } from "../../../../src/capture/states/store.js";
@@ -154,6 +156,20 @@ describe("registerElement", () => {
     if (hidden.kind !== "new" || plain.kind !== "new") throw new Error("expected new entries");
     expect(hidden.entry.reveal).toBe("hover");
     expect("reveal" in plain.entry).toBe(false);
+  });
+
+  it("captures a type seen elsewhere when its page asked for it (`own`)", () => {
+    const store = storeFor("/report");
+    registerElement(store, job("home"), element("k"), false);
+    const own = registerElement(store, job("about"), element("k"), false, true);
+    if (own.kind !== "new") throw new Error("expected a new entry");
+    expect(own.entry).toMatchObject({ variants: true, page: { routeKey: "about" } });
+    expect(registerElement(store, job("team"), element("k"), false, true).kind).toBe("new");
+    expect(registerElement(store, job("about"), element("k"), false, true).kind).toBe("seen");
+    // Incomplet : il ne remplace pas l'exemplaire du type dans une capture complète.
+    seedStates("/other", [own.entry]);
+    expect(registerElement(storeFor("/other"), job("team"), element("k"), false).kind).toBe("new");
+    takeStates("/other");
   });
 
   it("keeps one store per report directory", () => {
@@ -344,6 +360,61 @@ describe("captureStates (real browser)", () => {
       expect(progress[0]).toMatch(/^states: \d+ elements found$/);
       expect(progress).toContain("states: element 1 (hover, focus, active)");
       expect(progress.some((m) => /^states: menu 1\/\d+$/.test(m))).toBe(true);
+    } finally {
+      await browser.close();
+    }
+  }, 60_000);
+
+  it("captures only the chosen states, and the elements that have them", async (ctx) => {
+    const browser = await chromium.launch().catch(() => null);
+    if (!browser) return ctx.skip();
+    const temp = makeTempDir();
+    cleanup = temp.cleanup;
+    try {
+      const page = await browser.newPage({ viewport: { width: 900, height: 600 } });
+      const html = `<style>.a:hover { background: #cde; } [role=menu] { width: 160px; background: #eee; }</style>
+        <button class="a">Save</button>
+        <button>Next</button>
+        <button disabled style="color:blue">Off</button>
+        <button class="t" style="color:green">Help</button>
+        <button id="m" aria-haspopup="menu" aria-expanded="false">Menu</button>
+        <script>
+          // « Menu » a le même type que « Next » : son menu compte quand même.
+          const help = document.querySelector(".t");
+          help.onmouseenter = () => { const b = document.createElement("div"); b.className = "tip"; b.style.cssText = "width:120px;height:30px;background:#ffd"; b.textContent = "Bubble"; document.body.append(b); };
+          help.onmouseleave = () => document.querySelector(".tip")?.remove();
+          const menu = document.querySelector("#m");
+          menu.onclick = () => { const m = document.createElement("div"); m.setAttribute("role", "menu"); m.innerHTML = '<button role="menuitem">Edit</button>'; menu.after(m); menu.setAttribute("aria-expanded", "true"); };
+          document.onkeydown = (e) => { if (e.key === "Escape") { document.querySelector("[role=menu]")?.remove(); menu.setAttribute("aria-expanded", "false"); } };
+        </script>`;
+      await page.route("http://app.localhost/**", (route) =>
+        route.fulfill({ contentType: "text/html", body: html }),
+      );
+      const load = async () => {
+        await page.goto("http://app.localhost/home");
+      };
+      const statesFor = async (only: VariantKey[]) => {
+        await load();
+        await captureStates(page, job("home"), temp.dir, {
+          max: 50,
+          timeoutMs: 60_000,
+          only,
+          reload: load,
+          ignore: [],
+          componentAttribute: "data-component",
+        });
+        const { items } = writeStatesJson(temp.dir);
+        return Object.fromEntries(items.map((i) => [i.text, Object.keys(i.states)]));
+      };
+      expect(await statesFor(["hover"])).toEqual({
+        Save: ["rest", "hover"],
+        Next: ["rest", "hover"],
+        Help: ["rest", "hover"],
+      });
+      const open = await statesFor(["open"]);
+      expect(Object.keys(open)).toEqual(["Menu"]);
+      expect(open.Menu).toEqual(["rest", "open", "open-hover", "open-active", "open-focus"]);
+      expect(await statesFor(["tooltip"])).toEqual({ Help: ["rest", "tooltip"], Bubble: ["rest"] });
     } finally {
       await browser.close();
     }

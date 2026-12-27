@@ -15,6 +15,7 @@ import {
   away,
   clipIn,
   firstLine,
+  forcedKeys,
   forcedStates,
   ITEM_ATTR,
   MARGIN,
@@ -90,6 +91,7 @@ async function insideItems(
   frame: Frame,
   shownBy: ShownBy,
 ): Promise<void> {
+  if (!forcedKeys(ctx.wants).length) return;
   const prefix = `${root.id}-i`;
   const found = (await ctx.collect(frame, ITEM_ATTR).catch((): Collected[] => [])).filter(
     (f) => !f.variant,
@@ -221,11 +223,13 @@ export async function probeState(
       await quiet(frame);
       const found = await scan(ctx, frame, "scan", trigger, prefix);
       if (found.roots.length) {
-        await captureAppeared(ctx, target, found.roots, "hover");
+        // Pas demandée : la bulle dit quand même que le clic n'a rien à montrer de plus.
+        if (ctx.wants("tooltip")) await captureAppeared(ctx, target, found.roots, "hover");
         return await settleBack(ctx, frame, trigger, prefix, false);
       }
     }
     await away(ctx);
+    if (!ctx.wants("open")) return true;
     if (!el.probeClick && !(variant && el.openable)) return true;
     const pageUrl = page.url();
     const frameUrl = frame.url();

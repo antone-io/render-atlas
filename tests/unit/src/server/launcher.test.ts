@@ -273,7 +273,10 @@ describe("launcher server", () => {
     expect((await post("/api/run", {}, { "content-type": "text/plain" })).status).toBe(415);
     expect((await request("/api/run", { method: "POST", body: "{}" })).status).toBe(415);
     expect((await post("/api/run", "{nope")).status).toBe(400);
-    expect((await post("/api/run", { only: "x".repeat(20_000) })).status).toBe(413);
+    expect((await post("/api/run", { only: "x".repeat(300_000) })).status).toBe(413);
+    // Grand groupe choisi dans le canevas : lu en entier, puis refusé pour sa page inconnue.
+    const pages = Array.from({ length: 1000 }, (_, i) => `fr/desktop/a-long-route-name-${i}`);
+    expect((await post("/api/refresh", { report: "none", pages })).status).toBe(400);
   });
 
   it("refuses options that the CLI would refuse, with its message", async () => {
@@ -407,6 +410,9 @@ describe("launcher server", () => {
       { report: "refresh", pages: [] },
       { report: "refresh", pages: "en/desktop/a" },
       { report: "refresh", pages: ["--config=x"] },
+      ...[[], "hover", ["rest"], ["hover", "--config=x"], ["hover,focus"], [["hover"]]].map(
+        (variants) => ({ report: "refresh", pages: ["en/desktop/a"], variants }),
+      ),
     ])
       expect((await post("/api/refresh", body)).status, JSON.stringify(body)).toBe(400);
     expect(
@@ -433,6 +439,19 @@ describe("launcher server", () => {
     });
     expect(run.command).toBe("render-atlas refresh reports/refresh en/desktop/a");
     expect(((await request("/api/reports")).json() as ReportHistory).current).toBe(before);
+  });
+
+  it("adds the chosen states to a page", async () => {
+    await post("/api/refresh", {
+      report: "refresh",
+      pages: ["en/desktop/a"],
+      variants: ["hover", "open", "hover"],
+    });
+    const run = await waitFor((r) => r.state !== "running");
+    expect(run.command).toBe(
+      "render-atlas refresh reports/refresh en/desktop/a --variants hover,open",
+    );
+    expect(run.refresh).toMatchObject({ updated: ["en/desktop/a"], state: "done" });
   });
 
   it("gives the reason of a refresh that kept the previous image", async () => {

@@ -114,7 +114,7 @@ export class UsedParts {
     const uses = mergeUses(all);
     for (const { file, messages } of texts) {
       const used = usedMessages(messages, uses, file, locale);
-      out.set(file, hashOf(JSON.stringify(used.map(({ key, value }) => [key, value]))));
+      out.set(file, hashOf(JSON.stringify(used.map(({ key, value }) => `${key}=${value}`).sort())));
     }
     addWords(THEMES.join(" "), uses.words);
     const flat = (sheet: Sheet): CssPart[] => [...sheet.imports.flatMap(flat), ...sheet.parts];

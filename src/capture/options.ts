@@ -1,6 +1,7 @@
 import os from "node:os";
 
 import type { ResolvedConfig } from "../config/load-config.js";
+import { VARIANT_KEYS, type VariantKey } from "../report/states-types.js";
 import { toSlug } from "../utils/slug.js";
 
 export { readFlags } from "./flags.js";
@@ -12,7 +13,7 @@ export type CaptureOptions = {
   workers: number;
   scale: number;
   /** `--states` : null si absent. */
-  states: { max: number; timeoutMs: number } | null;
+  states: { max: number; timeoutMs: number; only?: VariantKey[] } | null;
   scenarios: boolean;
   /** Ids des personas choisies (`--persona`), vide sans `personas` dans la config. */
   personas: string[];
@@ -40,6 +41,13 @@ function pick(
   return list;
 }
 
+/** `--variants hover,focus` ou `all` → états demandés, sans doublon. */
+export function variantKeys(value: string): VariantKey[] {
+  const known = [...VARIANT_KEYS];
+  const list = pick(value || ",", undefined, known, [], { flag: "--variants", field: "" });
+  return known.filter((key) => list.includes(key));
+}
+
 /** Au-delà, le nom ne tient plus dans la galerie ni dans un nom de dossier. */
 const MAX_NAME = 80;
 
@@ -56,13 +64,17 @@ function versionName(value: string): string {
  * Flags → options d'une capture. `--all` : tous les écrans, les états, et les scénarios si la
  * config en a. Un flag explicite gagne. Langues et personas inchangées : elles multiplient la durée.
  */
-export function captureOptions(flags: Record<string, string>, config: ResolvedConfig): CaptureOptions {
+export function captureOptions(
+  flags: Record<string, string>,
+  config: ResolvedConfig,
+): CaptureOptions {
   const viewportNames = Object.keys(config.viewports);
   const defaultViewport = viewportNames.includes("desktop") ? "desktop" : viewportNames[0]!;
   // Moitié des cœurs, plafonnée à 4 : au-delà, `next dev` sature (pages compilées à la demande).
   const { defaults } = config;
   const workers = Number(
-    flags.workers || (defaults.workers ?? Math.min(4, Math.max(1, Math.floor(os.cpus().length / 2)))),
+    flags.workers ||
+      (defaults.workers ?? Math.min(4, Math.max(1, Math.floor(os.cpus().length / 2)))),
   );
   const scale = Number(flags.scale || (defaults.scale ?? 2));
   if (!Number.isInteger(workers) || workers < 1) throw new Error("--workers: integer >= 1");
@@ -72,7 +84,8 @@ export function captureOptions(flags: Record<string, string>, config: ResolvedCo
   if (!(statesMax >= 1)) throw new Error("--states-max: number >= 1");
   if (!(statesTime >= 5)) throw new Error("--states-time: seconds >= 5");
   const personaIds = config.personas.map((p) => p.id);
-  if (flags.persona && !personaIds.length) throw new Error("--persona: no `personas` in the config");
+  if (flags.persona && !personaIds.length)
+    throw new Error("--persona: no `personas` in the config");
   if (defaults.personas && !personaIds.length)
     throw new Error("Config: defaults.personas: no `personas` in the config");
   return {
@@ -81,10 +94,16 @@ export function captureOptions(flags: Record<string, string>, config: ResolvedCo
       flag: "--locale",
       field: "locales",
     }),
-    viewports: pick(flags.viewport || (flags.all && "all"), defaults.viewports, viewportNames, [defaultViewport], {
-      flag: "--viewport",
-      field: "viewports",
-    }),
+    viewports: pick(
+      flags.viewport || (flags.all && "all"),
+      defaults.viewports,
+      viewportNames,
+      [defaultViewport],
+      {
+        flag: "--viewport",
+        field: "viewports",
+      },
+    ),
     workers,
     scale,
     states: flags.states || flags.all ? { max: statesMax, timeoutMs: statesTime * 1000 } : null,

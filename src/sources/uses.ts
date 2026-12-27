@@ -35,13 +35,31 @@ export function addWords(text: string, words: Set<string>): void {
 // i18next sépare le groupe de la clé par `:`.
 const key = (text: string) => text.replaceAll(":", ".");
 
-const NAMESPACE = /Translations?\(\s*(?:\{[^}]*?namespace:\s*)?["'`]([\w.:-]+)["'`]/g;
-/** Clé calculée : `t(item.label)`, `t(`${id}`)`. Elle peut venir d'une API : tout le groupe compte. */
-const COMPUTED =
-  /\bt(?:[A-Z]\w*)?(?:\.(?:rich|markup|raw|has))?\(\s*(?:[A-Za-z_$][\w$.?[\]]*\s*[,)]|`\$\{[^}`]*\}`)/;
+const NAMESPACE =
+  /(?:Translations?|\buseT)(?:<[^>()]*>)?\(\s*(?:\{[^}]*?namespace:\s*)?["'`]([\w.:-]+)["'`]/g;
+/** Nom donné à la fonction de traduction : `const translate = useTranslations()`. */
+const TRANSLATOR = /\b([A-Za-z_$][\w$]*)\s*=\s*(?:await\s+)?(?:use|get)Translations?\b/g;
+/**
+ * Clé calculée : `t(item.label)`, `t(`${id}Title`)`. Elle peut venir d'une API : tout le groupe
+ * compte. Un choix entre deux textes (`t(open ? "a" : "b")`) n'en est pas une.
+ */
+const computed = (names: string[]) =>
+  new RegExp(
+    `(?<![\\w$.])(?:${names.join("|")})(?:\\.(?:rich|markup|raw|has))?\\(\\s*` +
+      "(?![\"')]|`[^$]|[^()\"'`?]*\\?\\s*[\"'][^\"']*[\"']\\s*:\\s*[\"'])",
+  );
+/** `status.${done ? "done" : "open"}` : deux noms connus, pas un nom composé. */
+const CHOICE = /\$\{[^{}`"']*\?\s*["']([\w.:-]*)["']\s*:\s*["']([\w.:-]*)["']\s*\}/g;
 
-export function parseUses(source: string): Uses {
+export function parseUses(code: string): Uses {
   const uses = noUses();
+  const source = code.replace(
+    /([\w.:-]*)\$\{[^{}`"']*\?\s*["'][\w.:-]*["']\s*:\s*["'][\w.:-]*["']\s*\}([\w.:-]*)/g,
+    (text, before: string, after: string) => {
+      const names = [...text.matchAll(CHOICE)].flatMap((m) => [m[1]!, m[2]!]);
+      return names.map((name) => `${before}${name}${after}`).join("` `");
+    },
+  );
   addWords(source, uses.words);
   for (const m of source.matchAll(/["'`]([\w-]+(?:[.:][\w-]+)*)["'`]/g))
     uses.strings.add(key(m[1]!));
@@ -50,7 +68,8 @@ export function parseUses(source: string): Uses {
     if (m[1]!.length > 2) uses.prefixes.add(key(m[1]!));
   for (const m of source.matchAll(/`\$\{[^}`]*\}(\.[\w.-]+)`/g)) uses.suffixes.add(m[1]!);
   for (const m of source.matchAll(/\.raw\(\s*["'`]([\w.:-]+)["'`]/g)) uses.groups.add(key(m[1]!));
-  if (COMPUTED.test(source))
+  const names = [...source.matchAll(TRANSLATOR)].map((m) => m[1]!.replaceAll("$", "\\$"));
+  if (computed(["t(?:[A-Z]\\w*)?", ...names]).test(source))
     for (const m of source.matchAll(NAMESPACE)) uses.groups.add(key(m[1]!));
   return uses;
 }

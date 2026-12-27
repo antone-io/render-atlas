@@ -79,6 +79,51 @@ describe("createFingerprint", () => {
   });
 });
 
+describe("loaded", () => {
+  const codeOf = (route: string, since?: number) =>
+    createFingerprint(configOf())({ route, locale: "en" }, since)!;
+  const names = (sources: { files: Array<[string, ...unknown[]]> }) =>
+    sources.files.map(([file]) => file);
+
+  it("drops a lazy import that the browser never loaded, with all it imports", () => {
+    writeFile(tmp.dir, "src/app/page.tsx", `import "../button"; () => import("../popup");`);
+    writeFile(tmp.dir, "src/button.tsx", "");
+    writeFile(tmp.dir, "src/popup.tsx", `import "./button"; import "./chart";`);
+    writeFile(tmp.dir, "src/chart.tsx", "");
+    const code = codeOf("/");
+    const closed = new Set(["./src/app/page.tsx", "./src/button.tsx"]);
+    expect(names(code.loaded(closed))).toEqual(["src/app/page.tsx", "src/button.tsx"]);
+    const open = new Set([...closed, "./src/popup.tsx"]);
+    expect(names(code.loaded(open))).toHaveLength(4);
+    // Liste inconnue : tout compte.
+    expect(names(code.loaded(null))).toHaveLength(4);
+  });
+
+  it("keeps a lazy import made by the server", () => {
+    writeFile(tmp.dir, "src/app/page.tsx", `import("../data"); import("../en.json");`);
+    writeFile(tmp.dir, "src/data.ts", "");
+    writeFile(tmp.dir, "src/en.json", "{}");
+    expect(names(codeOf("/").loaded(new Set(["./src/other.tsx"])))).toHaveLength(3);
+    // Un fichier qui n'est pas un script n'est pas dans la liste du navigateur.
+    const files = names(codeOf("/").loaded(new Set(["./src/app/page.tsx"])));
+    expect(files).toEqual(["src/app/page.tsx", "src/en.json"]);
+  });
+
+  it("adds the code of the page shown after a redirect", () => {
+    writeFile(tmp.dir, "src/app/a/page.tsx", "a");
+    writeFile(tmp.dir, "src/app/b/page.tsx", "b");
+    const shown = codeOf("/b", Date.now() + 60_000);
+    const { route, files } = codeOf("/a").loaded(null, shown);
+    expect(route).toBe("/a");
+    expect(files).toEqual([
+      ["src/app/a/page.tsx", expect.stringMatching(/^\w{16}$/)],
+      ["src/app/b/page.tsx", expect.stringMatching(/^\w{16}$/)],
+    ]);
+    // Lu après l'image : un fichier modifié entre les deux ne passe pas pour celui de l'image.
+    expect(codeOf("/b", 0).files).toEqual([["src/app/b/page.tsx", "changed"]]);
+  });
+});
+
 describe("findAppDir", () => {
   it("takes the config, then src/app, then app", () => {
     writeFile(tmp.dir, "app/page.tsx", "");

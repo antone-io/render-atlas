@@ -4,7 +4,7 @@ import path from "node:path";
 import type { ResolvedConfig } from "../config/load-config.js";
 import type { PageSources, SourcesJson } from "../report/sources-types.js";
 import { FileHashes, isEnvFile } from "./files.js";
-import { importsFrom, parseImports } from "./imports.js";
+import { importsFrom, parseImports, parseLazyImports } from "./imports.js";
 import { ImportResolver } from "./resolve.js";
 import { findRouteFiles } from "./route-files.js";
 import { UsedParts } from "./used.js";
@@ -47,7 +47,25 @@ export function findAppDir(config: Pick<ResolvedConfig, "root" | "sources">): st
   );
 }
 
-export type Fingerprint = (page: { route: string; locale: string }) => PageSources | null;
+type Node = { hash: string; targets: Array<{ file: string; lazy: boolean }> };
+type Graph = { start: string[]; nodes: Map<string, Node> };
+
+/** Code d'une page, lu avant son ouverture. */
+export type PageCode = PageSources & {
+  graph: Graph;
+  /**
+   * Le même, sans les `import()` que la page n'a jamais chargés (fenêtre restée fermée).
+   * `modules` : fichiers chargés par le navigateur, null si on ne sait pas. `shown` : code de la
+   * page montrée après une redirection.
+   */
+  loaded: (modules: ReadonlySet<string> | null, shown?: PageCode | null) => PageSources;
+};
+
+/** `since` : date (ms) après laquelle un fichier modifié n'est peut-être pas celui de l'image. */
+export type Fingerprint = (
+  page: { route: string; locale: string },
+  since?: number,
+) => PageCode | null;
 
 /**
  * Empreinte du code d'une page : son fichier, ses layouts et tout ce qu'ils importent. Null sans
@@ -58,39 +76,43 @@ export function createFingerprint(config: ResolvedConfig): Fingerprint {
   const appDir = findAppDir(config);
   if (!appDir || !config.sources) return () => null;
   const { root } = config;
+  // Dossier de Next.js : les chemins des modules du navigateur en partent.
+  const parent = path.dirname(appDir);
+  const nextRoot = path.basename(parent) === "src" ? path.dirname(parent) : parent;
   const include = config.sources.include ?? [];
-  const imports = new Map<string, string[]>();
+  const imports = new Map<string, { all: string[]; lazy: Set<string> }>();
   const hashes = new FileHashes((file, content) => {
-    if (importsFrom(file)) imports.set(file, parseImports(file, content.toString("utf8")));
+    if (!importsFrom(file)) return;
+    const text = content.toString("utf8");
+    imports.set(file, { all: parseImports(file, text), lazy: parseLazyImports(file, text) });
   });
   const resolver = new ImportResolver(appDir);
   const parts = new UsedParts(root);
-  return ({ route, locale }) => {
-    const entries = findRouteFiles(appDir, route, locale);
-    if (!entries) return null;
-    const implicit = IMPLICIT.flatMap((name) =>
-      IMPLICIT_EXT.map((ext) => path.join(root, name + ext)).filter(existsSync),
-    );
-    const queue = [
-      ...entries,
-      ...implicit,
-      ...include.flatMap((name) => filesUnder(path.resolve(root, name))),
-    ].filter((file) => !isEnvFile(file));
-    const seen = new Set(queue);
-    const files: Array<[file: string, hash: string]> = [];
-    // En largeur : les fichiers proches de la page d'abord, ce sont les causes les plus parlantes.
-    for (let i = 0; i < queue.length; i++) {
-      const file = queue[i]!;
-      const hash = hashes.get(file);
-      if (!hash) continue;
-      files.push([path.relative(root, file).split(path.sep).join("/"), hash]);
-      for (const spec of imports.get(file) ?? [])
-        for (const target of resolver.resolve(file, spec, locale))
-          if (!seen.has(target)) {
-            seen.add(target);
-            queue.push(target);
-          }
-    }
+
+  /** Fichiers atteints depuis `start`. En largeur : les plus proches de la page, causes parlantes. */
+  const reach = (start: string[], next: (file: string) => string[]): string[] => {
+    const seen = new Set(start);
+    for (const file of seen) for (const target of next(file)) seen.add(target);
+    return [...seen];
+  };
+
+  const sourcesFrom = (
+    { route, locale }: { route: string; locale: string },
+    graph: Graph,
+    modules: ReadonlySet<string> | null,
+  ): PageSources => {
+    const known = modules && new Set([...modules].map((file) => path.resolve(nextRoot, file)));
+    // Un `import()` lu par le serveur (textes de la langue) n'est pas dans le navigateur : il compte.
+    const isUnused = (file: string, target: string) =>
+      known && known.has(file) && importsFrom(target) === "script" && !known.has(target);
+    const files = reach(graph.start, (file) =>
+      (graph.nodes.get(file)?.targets ?? [])
+        .filter((target) => !(target.lazy && isUnused(file, target.file)))
+        .map((target) => target.file),
+    ).flatMap((file): Array<[file: string, hash: string]> => {
+      const hash = graph.nodes.get(file)?.hash;
+      return hash ? [[path.relative(root, file).split(path.sep).join("/"), hash]] : [];
+    });
     const used = parts.of(files, locale);
     return {
       route,
@@ -101,6 +123,55 @@ export function createFingerprint(config: ResolvedConfig): Fingerprint {
       }),
     };
   };
+
+  return ({ route, locale }, since = Infinity) => {
+    const entries = findRouteFiles(appDir, route, locale);
+    if (!entries) return null;
+    const implicit = IMPLICIT.flatMap((name) =>
+      IMPLICIT_EXT.map((ext) => path.join(root, name + ext)).filter(existsSync),
+    );
+    const start = [
+      ...entries,
+      ...implicit,
+      ...include.flatMap((name) => filesUnder(path.resolve(root, name))),
+    ].filter((file) => !isEnvFile(file));
+    const nodes = new Map<string, Node>();
+    reach(start, (file) => {
+      const hash = hashes.get(file);
+      if (!hash) return [];
+      const { all, lazy } = imports.get(file) ?? { all: [], lazy: new Set<string>() };
+      const targets = all.flatMap((spec) =>
+        resolver
+          .resolve(file, spec, locale)
+          .map((target) => ({ file: target, lazy: lazy.has(spec) })),
+      );
+      // Empreinte qui ne sera jamais retrouvée : l'image est obsolète, par prudence.
+      nodes.set(file, { hash: changedSince(file, since) ? "changed" : hash, targets });
+      return targets.map((target) => target.file);
+    });
+    const graph: Graph = { start, nodes };
+    return {
+      ...sourcesFrom({ route, locale }, graph, null),
+      graph,
+      loaded: (modules, shown) => {
+        const other = shown?.graph;
+        const both = other
+          ? {
+              start: [...start, ...other.start],
+              // Les empreintes lues avant l'ouverture de la page gagnent.
+              nodes: new Map([...other.nodes, ...nodes]),
+            }
+          : graph;
+        return sourcesFrom({ route, locale }, both, modules);
+      },
+    };
+  };
+}
+
+function changedSince(file: string, since: number): boolean {
+  if (since === Infinity) return false;
+  const { mtimeMs, ctimeMs } = statSync(file);
+  return Math.max(mtimeMs, ctimeMs) >= since;
 }
 
 /** `sources.json` : chaque fichier et chaque liste écrits une seule fois. */

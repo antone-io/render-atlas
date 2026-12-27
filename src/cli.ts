@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { captureOptions, readFlags } from "./capture/options.js";
+import { captureOptions, readFlags, variantKeys } from "./capture/options.js";
 import { refreshReport } from "./capture/refresh.js";
 import { runCapture } from "./capture/run.js";
 import { loadConfig } from "./config/load-config.js";
@@ -22,6 +22,8 @@ Usage
   render-atlas refresh [report-dir] [page…]
                                        capture again, in the same report, the pages whose code
                                        changed (or these pages: fr/desktop/projects/_slug_)
+                                       --variants <list>|all: add these states to the pages
+                                       (hover, focus, active, open, tooltip)
   render-atlas ui                      launcher page: pick options, run a capture, open its gallery
 
 Every capture is kept in its own directory: the gallery opens any of them. Ctrl+C during a
@@ -201,6 +203,7 @@ async function refresh(flags: Record<string, string>, [dir, ...pages]: string[])
     target,
     pages,
     flags,
+    ...(flags.variants === undefined ? {} : { variants: variantKeys(flags.variants) }),
     log,
     onCleanup: (fn) => (cleanup = fn),
     ...(existsSync(path.join(viewerDir, "index.html")) ? { viewerDir } : {}),
@@ -216,6 +219,7 @@ async function refresh(flags: Record<string, string>, [dir, ...pages]: string[])
 }
 
 async function capture(flags: Record<string, string>) {
+  if (flags.variants !== undefined) throw new Error("--variants: only with render-atlas refresh");
   const config = await loadConfig(process.cwd(), flags.config);
   const options = captureOptions(flags, config);
   let cleanup: (() => Promise<void>) | null = null;
@@ -258,7 +262,10 @@ async function capture(flags: Record<string, string>) {
     `\n[render-atlas] ${counts.ok} ok, ${counts.failed} failed, ${counts.loading} loading, ${counts.skipped} skipped, ${Math.round(summary.durationMs / 1000)} s`,
   );
   for (const r of summary.results) {
-    if (r.loading) log(`  … ${r.locale} ${r.viewport} ${r.routeKey}: ${r.warnings?.[0] ?? "loading still visible"}`);
+    if (r.loading)
+      log(
+        `  … ${r.locale} ${r.viewport} ${r.routeKey}: ${r.warnings?.[0] ?? "loading still visible"}`,
+      );
     else if (!r.ok)
       log(`  ✗ ${r.locale} ${r.viewport} ${r.routeKey}: ${r.error ?? `HTTP ${r.status}`}`);
   }

@@ -10,6 +10,7 @@ import { readPngSize } from "../utils/png-size.js";
 import { addCss } from "./browser.js";
 import { personaDir, type Job } from "./jobs.js";
 import { installMocks, mockWarnings, type PageMocks } from "./mocks/install.js";
+import { watchModules } from "./modules.js";
 
 export type PageSettings = {
   /** Sélecteur des chargements visibles, vide pour ne rien attendre. */
@@ -26,7 +27,13 @@ export type PageSettings = {
   /** Étape en cours, pour le log en direct. */
   progress?: (message: string) => void;
   /** Étapes jouées sur une page prête (`--states`, `--scenarios`). `reload` la remet en état. */
-  afterCapture?: (page: Page, job: Job, reload: () => Promise<void>) => Promise<{ states?: StatesNote | null; scenarios?: ScenariosNote | null }>;
+  afterCapture?: (
+    page: Page,
+    job: Job,
+    reload: () => Promise<void>,
+  ) => Promise<{ states?: StatesNote | null; scenarios?: ScenariosNote | null }>;
+  /** Fichiers du projet chargés par le navigateur, états et scénarios compris. Null : pas sûr. */
+  onModules?: (files: ReadonlySet<string> | null) => void;
 };
 
 const NAV_TIMEOUT = 60_000;
@@ -66,19 +73,23 @@ function pendingContent(page: Page, settings: PageSettings): Promise<string | nu
     .evaluate(
       ({ loaders, loading, emptyMain }) => {
         // Skeleton gardé monté à opacity 0 : invisible, ignoré.
-        const shown = (el: Element) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+        const shown = (el: Element) =>
+          el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
         const visible = (el: Element) => {
           const r = el.getBoundingClientRect();
           return r.width > 0 && r.height > 0 && shown(el);
         };
         if (loaders && [...document.querySelectorAll(loaders)].some(visible)) return loading;
         const main = 'main, [role="main"]';
-        const media = "img, svg, canvas, video, iframe, object, embed, input, textarea, select, button";
+        const media =
+          "img, svg, canvas, video, iframe, object, embed, input, textarea, select, button";
         const filled = (el: HTMLElement) =>
           Boolean(el.innerText.trim()) ||
           [...el.querySelectorAll("*")].some(
             (child) =>
-              (child.shadowRoot || child.matches(media) || getComputedStyle(child).backgroundImage !== "none") &&
+              (child.shadowRoot ||
+                child.matches(media) ||
+                getComputedStyle(child).backgroundImage !== "none") &&
               visible(child),
           );
         // La plus profonde : une coque peut mettre l'en-tête de la page dans son propre `<main>`.
@@ -97,7 +108,11 @@ function pendingContent(page: Page, settings: PageSettings): Promise<string | nu
  * principale vide, le tout pendant QUIET_MS d'affilée (un skeleton peut apparaître après un premier
  * contrôle vide). Rend false si le délai expire avec un chargement encore visible ou une zone vide.
  */
-async function waitForReady(page: Page, inflight: Set<Request>, settings: PageSettings): Promise<boolean> {
+async function waitForReady(
+  page: Page,
+  inflight: Set<Request>,
+  settings: PageSettings,
+): Promise<boolean> {
   await page.evaluate(() => document.fonts.ready.then(() => true)).catch(() => false);
   const deadline = Date.now() + (settings.screenshot ?? DEFAULT_SCREENSHOT).timeoutMs;
   let quietSince = 0;
@@ -197,7 +212,8 @@ function watchPage(page: Page, settings: PageSettings) {
     if (!isWatched(res.url(), req.resourceType(), settings.requests)) return;
     let operation = new URL(res.url()).pathname;
     try {
-      operation = (req.postDataJSON() as { operationName?: string } | null)?.operationName ?? operation;
+      operation =
+        (req.postDataJSON() as { operationName?: string } | null)?.operationName ?? operation;
     } catch {
       // Corps non JSON (GET, upload) : le chemin suffit.
     }
@@ -205,7 +221,8 @@ function watchPage(page: Page, settings: PageSettings) {
     const body = isJson ? res.json().catch(() => null) : Promise.resolve(null);
     void body.then((json: { errors?: Array<{ message?: string }> } | null) => {
       const message = json?.errors?.[0]?.message;
-      if (message || res.status() >= 400) requestErrors.push(`${operation}: ${message ?? `HTTP ${res.status()}`}`);
+      if (message || res.status() >= 400)
+        requestErrors.push(`${operation}: ${message ?? `HTTP ${res.status()}`}`);
     });
   });
   page.on("pageerror", (error) =>
@@ -217,7 +234,11 @@ function watchPage(page: Page, settings: PageSettings) {
     const fallback = () => firstLines(msg.text()) || `(empty message) ${where}`.trim();
     // Message en %o : on lit les arguments pour garder le texte utile.
     Promise.all(
-      msg.args().map((arg) => arg.evaluate((v) => (v instanceof Error ? `${v.name}: ${v.message}` : String(v)))),
+      msg
+        .args()
+        .map((arg) =>
+          arg.evaluate((v) => (v instanceof Error ? `${v.name}: ${v.message}` : String(v))),
+        ),
     )
       .then((parts) => pageErrors.push(firstLines(parts.join(" ")) || fallback()))
       .catch(() => pageErrors.push(fallback()));
@@ -236,26 +257,37 @@ export async function capturePage(
   const file = path.join(...personaDir(job), job.locale, job.viewport, `${job.routeKey}.png`);
   const page = await context.newPage();
   const { inflight, pageErrors, requestErrors } = watchPage(page, settings);
+  const modules = watchModules(page);
   const say = settings.progress ?? (() => undefined);
   const shot = settings.screenshot ?? DEFAULT_SCREENSHOT;
   try {
     if (shot.colorScheme) await page.emulateMedia({ colorScheme: shot.colorScheme });
-    if (shot.hide.length) await addCss(page, `${shot.hide.join(", ")} { display: none !important; }`);
+    if (shot.hide.length)
+      await addCss(page, `${shot.hide.join(", ")} { display: none !important; }`);
     if (settings.mocks) await installMocks(page, [settings.mocks.layer], settings.mocks);
     say("opening…");
-    const response = await page.goto(job.url, { waitUntil: "domcontentloaded", timeout: NAV_TIMEOUT });
+    const response = await page.goto(job.url, {
+      waitUntil: "domcontentloaded",
+      timeout: NAV_TIMEOUT,
+    });
     await page.waitForLoadState("networkidle", { timeout: 20_000 }).catch(() => undefined);
     say(`loaded (HTTP ${response?.status() ?? "?"}), waiting for a quiet page…`);
     let ready = await waitForReady(page, inflight, settings);
     // Hydratation lente (next dev chargé) : page vide au repos, skeletons ensuite. Second tour.
     if (ready && !settings.ignoreLoaders) {
       await page.waitForTimeout(1500);
-      if (await pendingContent(page, settings)) ready = await waitForReady(page, inflight, settings);
+      if (await pendingContent(page, settings))
+        ready = await waitForReady(page, inflight, settings);
     }
     const applied = await applyScreenshot(page, inflight, settings, ready);
     ready = applied.ready;
     mkdirSync(path.dirname(path.join(outDir, file)), { recursive: true });
-    await page.screenshot({ path: path.join(outDir, file), fullPage: shot.fullPage, animations: "disabled", timeout: NAV_TIMEOUT });
+    await page.screenshot({
+      path: path.join(outDir, file),
+      fullPage: shot.fullPage,
+      animations: "disabled",
+      timeout: NAV_TIMEOUT,
+    });
     const capturedAt = new Date().toISOString();
     const mocks = [...(settings.mocks?.layer.answered ?? [])];
     say(shot.fullPage ? "full page captured" : "visible part captured");
@@ -269,6 +301,8 @@ export async function capturePage(
     // Page vide ou en erreur : ses éléments ne sont pas ceux de la page attendue.
     const pageReady = status < 500 && ready && textLength >= 20 && !networkError;
     const reload = async () => {
+      // La page suivante repart de zéro : ce qu'un menu ouvert a chargé serait oublié.
+      await modules.read();
       await page.goto(finalUrl, { waitUntil: "domcontentloaded", timeout: NAV_TIMEOUT });
       await page.waitForLoadState("networkidle", { timeout: 20_000 }).catch(() => undefined);
       const again = await waitForReady(page, inflight, settings);
@@ -279,17 +313,23 @@ export async function capturePage(
     const unknown = (text: string) => !settings.ignoreErrors?.some((known) => text.includes(known));
     const pageErrorsAtCapture = pageErrors.filter(unknown);
     const requestErrorsAtCapture = requestErrors.filter(unknown);
-    const extra = pageReady && settings.afterCapture ? await settings.afterCapture(page, job, reload) : {};
+    const extra =
+      pageReady && settings.afterCapture ? await settings.afterCapture(page, job, reload) : {};
+    await modules.read();
+    settings.onModules?.(modules.files());
     const warnings: string[] = [];
     if (!ready) warnings.push(pending ?? LOADING);
     if (textLength < 20) warnings.push("empty page");
     if (applied.warning) warnings.push(applied.warning);
     // Après les états et scénarios : eux aussi peuvent appeler une réponse de la route.
     if (settings.mocks) warnings.push(...mockWarnings(settings.mocks.layer));
-    if (requestErrorsAtCapture.length) warnings.push(`request: ${requestErrorsAtCapture[0]!.slice(0, 120)}`);
-    if (pageErrorsAtCapture.length) warnings.push(`JS error: ${pageErrorsAtCapture[0]!.slice(0, 120)}`);
+    if (requestErrorsAtCapture.length)
+      warnings.push(`request: ${requestErrorsAtCapture[0]!.slice(0, 120)}`);
+    if (pageErrorsAtCapture.length)
+      warnings.push(`JS error: ${pageErrorsAtCapture[0]!.slice(0, 120)}`);
     if (networkError) warnings.push("browser network error page");
-    else if (finalUrl.split("?")[0] !== job.url) warnings.push(`${REDIRECT_PREFIX} ${new URL(finalUrl).pathname}`);
+    else if (finalUrl.split("?")[0] !== job.url)
+      warnings.push(`${REDIRECT_PREFIX} ${new URL(finalUrl).pathname}`);
     const size = readPngSize(path.join(outDir, file));
     return {
       ...base,
@@ -307,7 +347,13 @@ export async function capturePage(
       ...extra,
     };
   } catch (error) {
-    return { ...base, file: null, ok: false, error: (error as Error).message.split("\n")[0], ms: Date.now() - started };
+    return {
+      ...base,
+      file: null,
+      ok: false,
+      error: (error as Error).message.split("\n")[0],
+      ms: Date.now() - started,
+    };
   } finally {
     await page.close().catch(() => undefined);
   }

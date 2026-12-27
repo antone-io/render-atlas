@@ -10,7 +10,12 @@ import type { Persona, SampleData, Session } from "../config/types.js";
 import { pageId, type PageSources } from "../report/sources-types.js";
 import type { StatesItem } from "../report/states-types.js";
 import type { PageResult, SkippedRoute, Summary } from "../report/types.js";
-import { createFingerprint, findAppDir, toSourcesJson, type Fingerprint } from "../sources/fingerprint.js";
+import {
+  createFingerprint,
+  findAppDir,
+  toSourcesJson,
+  type Fingerprint,
+} from "../sources/fingerprint.js";
 import { SOURCES_FILE } from "../sources/stale.js";
 import { assertLocalUrl } from "../utils/local-url.js";
 import { createReportDir } from "../utils/stamp.js";
@@ -31,7 +36,9 @@ export type Logger = (line: string) => void;
 export type Selection = {
   jobs: Job[];
   /** Toutes les pages du rapport : une page redirigée vers une autre ne prend pas ses états. */
-  known: Array<Pick<Job, "url" | "locale" | "viewport">>;
+  known: Array<Pick<Job, "route" | "url" | "locale" | "viewport">>;
+  /** Prend aussi les états d'une page redirigée vers une autre page du rapport. */
+  statesAnywhere?: boolean;
   /** États pris sur les autres pages : déjà vus, donc pas capturés de nouveau. */
   states: StatesItem[];
   /**
@@ -39,6 +46,15 @@ export type Selection = {
    * la fin. Une page à reprendre n'y est pas encore.
    */
   onPages?: (outDir: string, data: LiveData) => void;
+};
+
+/** Page de la liste où cette page a été redirigée (`/settings` → `/settings/general`). */
+const landedOn = (url: string, job: Job, known: Selection["known"]) => {
+  const landed = url.split("?")[0];
+  if (landed === job.url) return undefined;
+  return known.find(
+    (j) => j.url === landed && j.locale === job.locale && j.viewport === job.viewport,
+  );
 };
 
 const firstLine = (error: unknown) =>
@@ -81,12 +97,14 @@ async function runJobs(input: {
   log: Logger;
   /** Pages du rapport, si `jobs` n'en est qu'une partie. */
   known?: Selection["known"];
+  statesAnywhere?: boolean;
   fingerprint: Fingerprint;
   onResult: (result: PageResult, sources: PageSources | null) => void;
   /** Capture arrêtée : plus de page suivante, et les pages coupées ne sont pas des échecs. */
   stopped: () => boolean;
 }): Promise<PageResult[]> {
-  const { browser, jobs, config, options, session, data, persona, outDir, log, onResult, stopped } = input;
+  const { browser, jobs, config, options, session, data, persona, outDir, log, onResult, stopped } =
+    input;
   const known = input.known ?? jobs;
   const who = (job: Job) => (job.persona ? `${job.persona} ` : "");
   // Ligne de progression d'une page : le log avance pendant les longues pages (`--states`).
@@ -110,17 +128,9 @@ async function runJobs(input: {
     afterCapture:
       options.states || options.scenarios
         ? async (page, job, reload) => {
-            // Redirigée vers une autre route de la liste (`/settings` → `/settings/general`) : ses
-            // états sont pris sur cette route, à sa place dans le canevas.
-            const landed = page.url().split("?")[0];
-            const elsewhere =
-              landed !== job.url &&
-              known.some(
-                (j) =>
-                  j.url === landed &&
-                  j.locale === job.locale &&
-                  j.viewport === job.viewport,
-              );
+            // Redirigée vers une autre route de la liste : ses états sont pris sur cette route, à sa
+            // place dans le canevas.
+            const elsewhere = !input.statesAnywhere && landedOn(page.url(), job, known);
             const states =
               options.states && !elsewhere
                 ? await captureStates(page, job, outDir, {
@@ -135,9 +145,12 @@ async function runJobs(input: {
                   }).catch((error: unknown) => ({ error: firstLine(error) }))
                 : null;
             const scenarios = options.scenarios
-              ? await captureScenarios(page, job, outDir, { config, reload, mocks, progress: progressFor(job) }).catch(
-                  (error: unknown) => ({ error: firstLine(error) }),
-                )
+              ? await captureScenarios(page, job, outDir, {
+                  config,
+                  reload,
+                  mocks,
+                  progress: progressFor(job),
+                }).catch((error: unknown) => ({ error: firstLine(error) }))
               : null;
             return { states, scenarios };
           }
@@ -151,7 +164,10 @@ async function runJobs(input: {
       const auth =
         job.guest || !config.auth
           ? null
-          : config.auth(session, data, { baseUrl: config.baseUrl, ...(persona ? { persona } : {}) });
+          : config.auth(session, data, {
+              baseUrl: config.baseUrl,
+              ...(persona ? { persona } : {}),
+            });
       contexts.set(
         key,
         makeContext(browser, {
@@ -171,11 +187,19 @@ async function runJobs(input: {
     while (next < jobs.length && !stopped()) {
       const job = jobs[next++]!;
       // Avant l'ouverture : un fichier changé pendant la capture rend l'image obsolète.
-      const sources = input.fingerprint(job);
-      const result = await capturePage(await contextFor(job), job, outDir, settingsFor(job));
+      const code = input.fingerprint(job);
+      const opened = Date.now();
+      let modules: ReadonlySet<string> | null = null;
+      const result = await capturePage(await contextFor(job), job, outDir, {
+        ...settingsFor(job),
+        onModules: (files) => (modules = files),
+      });
       if (stopped()) return;
       results.push(result);
-      onResult(result, sources);
+      // Redirigée : l'image montre l'autre page, donc le code des deux compte.
+      const shown = result.finalUrl ? landedOn(result.finalUrl, job, known) : undefined;
+      const other = shown && input.fingerprint({ ...job, route: shown.route }, opened);
+      onResult(result, code?.loaded(modules, other) ?? null);
       const notes = (result.error ?? result.warnings?.join(", ") ?? "") + extraNotes(result);
       log(
         `[${results.length}/${jobs.length}] ${mark(result)} ${who(job)}${job.locale} ${job.viewport} ${job.routeKey} (${(result.ms / 1000).toFixed(1)} s) ${notes}`,
@@ -245,7 +269,11 @@ export async function runCapture(
     if (!config.session?.revoke) return;
     const revoked = await config.session.revoke(current).catch(() => false);
     const who = persona ? ` (${persona.id})` : "";
-    log(revoked ? `[render-atlas] session revoked${who}` : `[render-atlas] ⚠ session not revoked${who}`);
+    log(
+      revoked
+        ? `[render-atlas] session revoked${who}`
+        : `[render-atlas] ⚠ session not revoked${who}`,
+    );
   };
   const revoke = (current: Session, persona: Persona | undefined) =>
     (sessionWork = revokeNow(current, persona));
@@ -277,7 +305,8 @@ export async function runCapture(
   let closing: Promise<void> | null = null;
   // Un seul nettoyage : un second appel attend le premier. En même temps, pour tenir dans le délai
   // du lanceur : une révocation lente n'attend pas le navigateur.
-  const cleanup = () => (closing ??= Promise.all([closeBrowser(), closeSession()]).then(() => undefined));
+  const cleanup = () =>
+    (closing ??= Promise.all([closeBrowser(), closeSession()]).then(() => undefined));
   const interrupt = () => {
     if (written || !write) return;
     try {
@@ -340,9 +369,12 @@ export async function runCapture(
       const jobs = first || selection ? built.jobs : built.jobs.filter((job) => !job.guest);
       allJobs.push(...jobs);
       for (const s of built.skipped)
-        if (!allSkipped.some((k) => k.route === s.route && k.reason === s.reason)) allSkipped.push(s);
+        if (!allSkipped.some((k) => k.route === s.route && k.reason === s.reason))
+          allSkipped.push(s);
       if (!jobs.length && options.only && first)
-        log(`[render-atlas] ⚠ no page matches --only "${options.only}" (route like /projects/[slug], or a page path)`);
+        log(
+          `[render-atlas] ⚠ no page matches --only "${options.only}" (route like /projects/[slug], or a page path)`,
+        );
       log(
         `[render-atlas] ${jobs.length} captures${persona ? ` (${persona.id})` : ""}, ${options.workers} workers → ${path.relative(process.cwd(), outDir)}`,
       );
@@ -361,13 +393,15 @@ export async function runCapture(
       if (r.file && from) sources.set(pageId(r), from);
     };
     const makeSummary = (interrupted = false, wanted = (_: PageResult) => true): Summary => {
-      const results = [...done.values()].filter(wanted).sort(
-        (a, b) =>
-          a.routeKey.localeCompare(b.routeKey) ||
-          (a.persona ?? "").localeCompare(b.persona ?? "") ||
-          a.locale.localeCompare(b.locale) ||
-          a.viewport.localeCompare(b.viewport),
-      );
+      const results = [...done.values()]
+        .filter(wanted)
+        .sort(
+          (a, b) =>
+            a.routeKey.localeCompare(b.routeKey) ||
+            (a.persona ?? "").localeCompare(b.persona ?? "") ||
+            a.locale.localeCompare(b.locale) ||
+            a.viewport.localeCompare(b.viewport),
+        );
       const loading = results.filter((r) => r.loading).length;
       const failed = results.filter((r) => !r.ok && !r.loading).length;
       return {
@@ -389,7 +423,12 @@ export async function runCapture(
           ? { personas: personas.map((p) => ({ id: p!.id, label: p!.label ?? p!.id })) }
           : {}),
         durationMs: Date.now() - startedAt.getTime(),
-        counts: { ok: results.length - failed - loading, failed, loading, skipped: allSkipped.length },
+        counts: {
+          ok: results.length - failed - loading,
+          failed,
+          loading,
+          skipped: allSkipped.length,
+        },
         results,
         skipped: allSkipped,
         order: [...new Set(allJobs.map((job) => job.routeKey))],
@@ -511,6 +550,7 @@ export async function runCapture(
         log,
         fingerprint,
         known: selection?.known,
+        statesAnywhere: selection?.statesAnywhere,
         onResult: keep,
         stopped: () => stopped,
       };

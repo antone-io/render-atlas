@@ -35,9 +35,21 @@ export function storeFor(outDir: string): StatesStore {
   return store;
 }
 
+type ItemAt = Pick<StatesItem, "persona" | "locale" | "viewport" | "key">;
+
 /** Id d'un type dans un rapport : une persona voit d'autres éléments (droits, offre). */
-export const itemId = (at: Pick<StatesItem, "persona" | "locale" | "viewport" | "key">) =>
-  `${at.persona ?? ""}|${at.locale}|${at.viewport}|${at.key}`;
+const typeId = (at: ItemAt) => `${at.persona ?? ""}|${at.locale}|${at.viewport}|${at.key}`;
+
+/** Id d'un type sur une page précise. */
+export const pageItemId = (at: ItemAt & Pick<StatesItem, "page">) =>
+  `${typeId(at)}|${at.page.routeKey}`;
+
+/**
+ * Id d'un élément de states.json : un par type, plus un par page pour ceux pris à la demande
+ * (`variants`). Incomplets, ils ne comptent pas comme l'exemplaire du type.
+ */
+export const itemId = (at: ItemAt & Pick<StatesItem, "page" | "variants">) =>
+  at.variants ? pageItemId(at) : typeId(at);
 
 /** Types déjà capturés sur d'autres pages du rapport : notés « vu aussi sur », pas repris. */
 export function seedStates(outDir: string, items: StatesItem[]): void {
@@ -62,15 +74,18 @@ export type Verdict = { kind: "seen" } | { kind: "skipped" } | { kind: "new"; en
 
 /**
  * Classe un élément repéré. Type déjà capturé (même langue, même écran) : noté « vu aussi sur ».
- * Limite atteinte (`full`) : ignoré. Sinon : enregistré, à capturer.
+ * Limite atteinte (`full`) : ignoré. Sinon : enregistré, à capturer. `own` : états demandés pour
+ * cette page, un type vu ailleurs y est capturé quand même.
  */
 export function registerElement(
   store: StatesStore,
   job: Job,
   el: Collected,
   full: boolean,
+  own = false,
 ): Verdict {
-  const id = itemId({ ...job, key: el.key });
+  const variants = own ? ({ variants: true } as const) : {};
+  const id = itemId({ ...job, key: el.key, page: pageRef(job), ...variants });
   const existing = store.items.get(id);
   if (existing) {
     if (existing.page.routeKey !== job.routeKey && !existing.alsoOn.includes(job.routeKey))
@@ -92,6 +107,7 @@ export function registerElement(
     alsoOn: [],
     states: {},
     ...(el.reveal ? { reveal: el.reveal } : {}),
+    ...variants,
   };
   store.items.set(id, entry);
   return { kind: "new", entry };

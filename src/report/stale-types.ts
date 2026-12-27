@@ -5,6 +5,8 @@
  * GET  /api/stale?report=<id>  → StaleReport (sans `report` : le rapport courant)
  * POST /api/refresh            RefreshRequest → RunStatus (`ui` seulement, 409 si une capture tourne)
  */
+import type { VariantKey } from "./states-types.js";
+
 export type SourceChange = {
   /** Chemin relatif au projet. */
   file: string;
@@ -36,6 +38,8 @@ export type RefreshRequest = {
   report: string;
   /** Pages (`pageId`) à refaire. Absent : toutes celles qui sont obsolètes. */
   pages?: string[];
+  /** Seulement ces états, ajoutés à ceux des pages. Absent : les réglages du rapport. */
+  variants?: VariantKey[];
 };
 
 /** Dernier rafraîchissement du serveur, en cours ou fini. */

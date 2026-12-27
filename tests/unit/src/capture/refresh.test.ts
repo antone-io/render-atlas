@@ -172,6 +172,147 @@ describe("mergeRefresh", () => {
     expect(steps.sort()).toEqual(["_refresh/one/scenarios/s-a.png", "scenarios/s-b.png"]);
   });
 
+  describe("variants of a page", () => {
+    const item = (key: string, routeKey: string, states: object, more: object = {}) => ({
+      key,
+      label: key,
+      component: "button",
+      locale: "en",
+      viewport: "desktop",
+      page: { route: `/${routeKey}`, routeKey },
+      occurrences: 1,
+      alsoOn: [],
+      states,
+      ...more,
+    });
+    const shot = (file: string) => ({ file });
+    const note = { captured: 1, duplicates: 0, truncated: false, ms: 1 };
+    const merge = () => mergeRefresh(tmp.dir, from(), new Set(), undefined, true);
+
+    it("adds them to a report captured without states, and keeps the scenarios note", () => {
+      const scenarios = { scenarios: 1, ok: 1, captures: 1, blocked: 0, ms: 1 };
+      json(tmp.dir, "summary.json", summaryOf([page("a", { scenarios }), page("b")]));
+      json(from(), "summary.json", summaryOf([page("a", { states: note })]));
+      const states = { rest: shot("r.png"), hover: shot("h.png") };
+      json(from(), "states.json", {
+        items: [item("k", "a", states, { variants: true })],
+        pages: [],
+      });
+      expect(merge().refreshed).toEqual(["en/desktop/a"]);
+      expect(read("states.json").items).toEqual([
+        item(
+          "k",
+          "a",
+          { rest: shot("_refresh/one/r.png"), hover: shot("_refresh/one/h.png") },
+          { variants: true },
+        ),
+      ]);
+      expect(read("summary.json").results[0]).toMatchObject({ scenarios, states: note });
+    });
+
+    it("keeps the code of the older states, and adds the files loaded by the new ones", () => {
+      const sources = (...files: Array<[string, string]>) => ({
+        version: 1,
+        root: "..",
+        appDir: "app",
+        files,
+        sets: [files.map((_, i) => i)],
+        pages: { "en/desktop/a": { route: "/a", locale: "en", set: 0 } },
+      });
+      const run = (older: object[]) => {
+        json(tmp.dir, "states.json", { items: older, pages: [] });
+        json(tmp.dir, "sources.json", sources(["page.tsx", "old"]));
+        json(from(), "summary.json", summaryOf([page("a", { states: note })]));
+        json(from(), "sources.json", sources(["page.tsx", "new"], ["menu.tsx", "1"]));
+        merge();
+        return read("sources.json").files;
+      };
+      expect(run([item("k", "a", { rest: shot("r.png") })])).toEqual([
+        ["page.tsx", "old"],
+        ["menu.tsx", "1"],
+      ]);
+      // Premiers états de la page : toutes ses images viennent d'être prises.
+      expect(run([])).toEqual([
+        ["page.tsx", "new"],
+        ["menu.tsx", "1"],
+      ]);
+    });
+
+    it("keeps the other states of the page, and every element of the other pages", () => {
+      const other = item("k", "b", { rest: shot("b.png") }, { alsoOn: ["a"] });
+      const mine = item("own", "a", {
+        rest: shot("r.png"),
+        focus: shot("f.png"),
+        open: shot("o.png"),
+      });
+      const untouched = item("still", "a", { rest: shot("s.png") });
+      const bilan = { route: "/a", routeKey: "a", locale: "en", viewport: "desktop", ms: 5 };
+      json(tmp.dir, "states.json", {
+        items: [other, mine, untouched],
+        pages: [{ ...bilan, captured: 2, truncated: false }],
+      });
+      json(from(), "summary.json", summaryOf([page("a", { states: note })]));
+      json(from(), "states.json", {
+        items: [
+          item("k", "a", { hover: shot("h.png") }, { variants: true }),
+          item(
+            "own",
+            "a",
+            { rest: shot("r2.png"), hover: { same: true }, open: { note: "click failed" } },
+            { variants: true },
+          ),
+        ],
+        pages: [{ ...bilan, captured: 2, truncated: true, ms: 1 }],
+      });
+      merge();
+      const data = read("states.json");
+      expect(data.items).toEqual([
+        other,
+        {
+          ...mine,
+          states: {
+            rest: shot("_refresh/one/r2.png"),
+            focus: shot("f.png"),
+            open: shot("o.png"),
+            hover: { same: true },
+          },
+        },
+        untouched,
+        item("k", "a", { hover: shot("_refresh/one/h.png") }, { variants: true }),
+      ]);
+      expect(data.pages).toEqual([{ ...bilan, captured: 3, truncated: true }]);
+    });
+
+    it("leaves the page as it was when its states could not be captured", () => {
+      json(from(), "summary.json", summaryOf([page("a", { states: { error: "crashed" } })]));
+      expect(merge()).toEqual({
+        refreshed: [],
+        kept: [{ id: "en/desktop/a", reason: "variants not captured: crashed" }],
+      });
+      json(from(), "summary.json", summaryOf([page("a")]));
+      expect(merge().kept[0]!.reason).toContain("the page was not ready");
+      expect(read("summary.json").results).toEqual([page("a"), page("b")]);
+    });
+
+    it("does not lose them when another page is captured again", () => {
+      const variant = item("k", "a", { hover: shot("h.png") }, { variants: true });
+      json(tmp.dir, "states.json", {
+        items: [variant, item("k", "b", { rest: shot("b.png") })],
+        pages: [],
+      });
+      json(from(), "summary.json", summaryOf([page("b")]));
+      json(from(), "states.json", {
+        items: [variant, item("k", "b", { rest: shot("b2.png") })],
+        pages: [],
+      });
+      mergeRefresh(tmp.dir, from());
+      expect(read("states.json").items).toEqual([
+        variant,
+        item("k", "b", { rest: shot("_refresh/one/b2.png") }),
+      ]);
+    });
+  });
+
   it("takes the finished pages of a running refresh, then only the others", () => {
     const live = (results: PageResult[]) => ({ "summary.json": summaryOf(results) });
     const files = () => read("summary.json").results.map((r: PageResult) => r.file);

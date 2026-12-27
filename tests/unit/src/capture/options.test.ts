@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { captureOptions, readFlags } from "../../../../src/capture/options.js";
+import { captureOptions, readFlags, variantKeys } from "../../../../src/capture/options.js";
 import { makeConfig } from "../../helpers.js";
 
 describe("readFlags", () => {
@@ -27,7 +27,11 @@ describe("readFlags", () => {
   });
 
   it("reads --states, --scenarios and --no-serve as booleans", () => {
-    expect(readFlags(["--states", "--scenarios", "--no-serve"]).flags).toMatchObject({ states: "true", scenarios: "true", "no-serve": "true" });
+    expect(readFlags(["--states", "--scenarios", "--no-serve"]).flags).toMatchObject({
+      states: "true",
+      scenarios: "true",
+      "no-serve": "true",
+    });
   });
 });
 
@@ -61,7 +65,9 @@ describe("captureOptions", () => {
 
   it("rejects an unknown locale or viewport", () => {
     expect(() => captureOptions({ locale: "de" }, config)).toThrow("--locale: fr, en or all");
-    expect(() => captureOptions({ viewport: "tv" }, config)).toThrow("--viewport: desktop, mobile or all");
+    expect(() => captureOptions({ viewport: "tv" }, config)).toThrow(
+      "--viewport: desktop, mobile or all",
+    );
   });
 
   it("rejects a list with only commas", () => {
@@ -69,7 +75,10 @@ describe("captureOptions", () => {
   });
 
   it("reads --workers and --scale", () => {
-    expect(captureOptions({ workers: "3", scale: "1" }, config)).toMatchObject({ workers: 3, scale: 1 });
+    expect(captureOptions({ workers: "3", scale: "1" }, config)).toMatchObject({
+      workers: 3,
+      scale: 1,
+    });
   });
 
   it("rejects an invalid --scale", () => {
@@ -94,17 +103,25 @@ describe("captureOptions --persona", () => {
   });
 
   it("reads all and a comma list", () => {
-    expect(captureOptions({ persona: "all" }, config).personas).toEqual(["admin", "free", "agence"]);
+    expect(captureOptions({ persona: "all" }, config).personas).toEqual([
+      "admin",
+      "free",
+      "agence",
+    ]);
     expect(captureOptions({ persona: "agence,free" }, config).personas).toEqual(["agence", "free"]);
   });
 
   it("rejects an unknown persona", () => {
-    expect(() => captureOptions({ persona: "root" }, config)).toThrow("--persona: admin, free, agence or all");
+    expect(() => captureOptions({ persona: "root" }, config)).toThrow(
+      "--persona: admin, free, agence or all",
+    );
   });
 
   it("gives no persona and refuses --persona without personas in the config", () => {
     expect(captureOptions({}, makeConfig()).personas).toEqual([]);
-    expect(() => captureOptions({ persona: "admin" }, makeConfig())).toThrow("no `personas` in the config");
+    expect(() => captureOptions({ persona: "admin" }, makeConfig())).toThrow(
+      "no `personas` in the config",
+    );
   });
 
   it("reads --persona as a value flag", () => {
@@ -190,7 +207,14 @@ describe("captureOptions: --all", () => {
   });
 
   it("lets an explicit flag win", () => {
-    const options = all(["--viewport", "mobile", "--locale", "all", "--persona=all", "--states-max=5"]);
+    const options = all([
+      "--viewport",
+      "mobile",
+      "--locale",
+      "all",
+      "--persona=all",
+      "--states-max=5",
+    ]);
     expect(options).toMatchObject({
       viewports: ["mobile"],
       locales: ["fr", "en"],
@@ -213,5 +237,22 @@ describe("captureOptions: --name", () => {
     expect(() => name("../ !")).toThrow("--name: at least one letter");
     expect(() => name("a".repeat(81))).toThrow("--name: 80 characters max");
     expect(() => name("a\nb")).toThrow("--name: one line");
+  });
+});
+
+describe("variantKeys", () => {
+  it("reads the states of --variants, in order and once", () => {
+    expect(variantKeys(readFlags(["--variants", "focus,hover,focus"]).flags.variants!)).toEqual([
+      "hover",
+      "focus",
+    ]);
+    expect(variantKeys("all")).toEqual(["hover", "focus", "active", "open", "tooltip"]);
+  });
+
+  it("refuses an unknown or empty list", () => {
+    for (const value of ["", "rest", "hover,nope"])
+      expect(() => variantKeys(value), value).toThrow(
+        "--variants: hover, focus, active, open, tooltip or all",
+      );
   });
 });

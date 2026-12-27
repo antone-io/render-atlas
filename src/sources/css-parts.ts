@@ -78,8 +78,12 @@ function namesOf(selector: string): string[] {
     before = bare;
     bare = bare.replace(/\([^()]*\)/g, "");
   }
-  return [...bare.matchAll(/[.#](-*[A-Za-z_](?:\\.|[\w-])*)/g)].map((m) =>
-    m[1]!.replace(/\\/g, ""),
+  // `.md\:w-1\.5` : mêmes morceaux que les mots lus dans le code (`md`, `w-1`).
+  return [...bare.matchAll(/[.#](-*[A-Za-z_](?:\\.|[\w-])*)/g)].flatMap((m) =>
+    m[1]!
+      .replace(/\\/g, "")
+      .split(/[^\w-]+/)
+      .filter((name) => /^-*[A-Za-z_]/.test(name)),
   );
 }
 
@@ -160,22 +164,27 @@ export function usedCss(
   // `btn-${size}` et `"btn-" + size` : le nom complet n'est écrit nulle part.
   const prefixes = [...uses.prefixes].filter((p) => /[A-Za-z]{2}[-_]+$/.test(p));
   const isComposed = (name: string) => prefixes.some((prefix) => name.startsWith(prefix));
-  const cited = (name: string) =>
-    words.has(name) || packages.has(name.split(/[-_]/)[0]!) || isComposed(name);
+  const ofPackage = (name: string) => packages.has(name.split(/[-_]/)[0]!);
+  const cited = (name: string) => words.has(name) || isComposed(name);
+  // Une classe d'un paquet suffit : il pose aussi les autres (`.monaco-editor .find-widget`).
+  const isDrawn = (names: string[]) => names.every(cited) || names.some(ofPackage);
   const isUsed = (part: CssPart) => {
-    if (part.selectors && !part.selectors.some((names) => names.every(cited))) return false;
+    if (part.selectors && !part.selectors.some(isDrawn)) return false;
     if (part.keyframes) return words.has(part.keyframes) || isComposed(part.keyframes);
+    // `group-pressed:` : la variante `pressed` posée sur un parent, gardée dans `tails`.
     if (part.utility)
       return part.utility.endsWith("-")
         ? [...words].some((word) => word.startsWith(part.utility!))
-        : words.has(part.utility);
+        : words.has(part.utility) || tails.has(part.utility);
     if (!part.variable || words.has(part.variable)) return true;
     // `var(--tone-${name})` : préfixe lu avec ou sans ses tirets.
     if (isComposed(part.variable) || isComposed(part.variable.slice(2))) return true;
     if (!part.theme) return false;
+    // Lues par les styles de base de Tailwind, sans classe.
+    if (/^--(?:default-|font-(?:sans|mono)$)/.test(part.variable)) return true;
     const tail = THEME_NAME.exec(part.variable)?.[1];
     // Points de rupture (`md:`) et valeurs de base (`--spacing`) : toutes les classes en dépendent.
-    return !tail || part.variable.startsWith("--breakpoint-") || tails.has(tail);
+    return !tail || part.variable.startsWith("--breakpoint-") || tails.has(tail) || words.has(tail);
   };
   let left = sheets.flat();
   for (let found = true; found;) {

@@ -12,6 +12,7 @@ const VALUE_FLAGS = [
   "--states-time",
   "--persona",
   "--name",
+  "--variants",
 ];
 const BOOLEAN_FLAGS = ["--all", "--states", "--scenarios", "--help", "--no-serve"];
 

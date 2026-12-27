@@ -31,7 +31,7 @@ import path from "node:path";
 import type { Frame, Page } from "playwright";
 
 import { writeJson } from "../report/read-report.js";
-import type { StatesItem, StatesJson } from "../report/states-types.js";
+import type { StatesItem, StatesJson, VariantKey } from "../report/states-types.js";
 import type { StatesNote } from "../report/types.js";
 import { personaDir, type Job } from "./jobs.js";
 import { installMocks, type PageMocks } from "./mocks/install.js";
@@ -39,6 +39,7 @@ import { collectElements, type Collected } from "./states/collect.js";
 import { installWriteGuard } from "./scenarios/guard.js";
 import { ATTR, frameBox, frameScopes } from "./states/dom.js";
 import {
+  forcedKeys,
   forcedStates,
   openState,
   tooltipState,
@@ -46,12 +47,21 @@ import {
   type Target,
 } from "./states/interact.js";
 import { probeState } from "./states/probe.js";
-import { pageRef, recordPage, registerElement, storeFor, takeStates } from "./states/store.js";
+import {
+  itemId,
+  pageRef,
+  recordPage,
+  registerElement,
+  storeFor,
+  takeStates,
+} from "./states/store.js";
 
 export type StatesSettings = {
   /** Nombre max d'éléments nouveaux par page. */
   max: number;
   timeoutMs: number;
+  /** Seulement ces états (`refresh --variants`), et les éléments qui en ont un. Défaut : tous. */
+  only?: VariantKey[];
   /** Recharge la page dans l'état de la capture (après un menu ouvert, par exemple). */
   reload: () => Promise<void>;
   /** Sélecteurs ignorés (config `ignore`). */
@@ -83,6 +93,13 @@ export const frameLabel = (frame: Pick<Frame, "url" | "name">) => {
   return (!url || url.startsWith("about:") ? frame.name() : url) || "iframe";
 };
 
+/** Un état à montrer en plus du repos, un contenu apparu, ou la raison d'un état forcé manqué. */
+const hasVariant = ({ entry, el }: Target, forced: boolean) =>
+  Boolean(entry.shownBy || (forced && entry.error)) ||
+  Object.entries(entry.states).some(
+    ([key, shot]) => key !== "rest" && (shot.file || shot.same || el.openable),
+  );
+
 /** États d'interaction des éléments d'une page déjà prête (après sa capture pleine page). */
 export async function captureStates(
   page: Page,
@@ -105,6 +122,21 @@ export async function captureStates(
   };
   const collectIn = (frame: Frame, attr: string) =>
     frame.evaluate(collectElements, { ...args, attr });
+  const { only } = settings;
+  const wants = (key: VariantKey) => !only || only.includes(key);
+  const forced = forcedKeys(wants);
+  /** Peut avoir un des états demandés. */
+  const relevant = (el: Collected) =>
+    forced.length > 0 ||
+    (wants("open") && (el.openable || Boolean(el.probeClick))) ||
+    (wants("tooltip") && (el.tooltip || (!el.openable && !el.isField)));
+  /**
+   * États demandés : un déclencheur du même type qu'un autre bouton (« Actions » après « Cancel ») a
+   * sa propre entrée, sinon son menu ou sa bulle ne se verrait nulle part.
+   */
+  const ownEntry = (el: Collected) =>
+    Boolean(only && el.variant) &&
+    ((wants("open") && el.openable) || (wants("tooltip") && el.tooltip));
   /**
    * Éléments de la page puis de ses iframes visibles (même origine ou non), avec leur frame. Un type
    * vu dans plusieurs documents garde son premier exemplaire et cumule ses occurrences.
@@ -117,7 +149,15 @@ export async function captureStates(
       // Iframe cachée, hors de la fenêtre ou minuscule (pixel de suivi) : ignorée.
       const box = frame === page.mainFrame() ? true : await frameBox(frame, viewport);
       if (!box || (box !== true && (box.visible.width < 20 || box.visible.height < 20))) continue;
-      for (const el of await collectIn(frame, ATTR).catch((): Collected[] => [])) {
+      for (const found of await collectIn(frame, ATTR).catch((): Collected[] => [])) {
+        const el = ownEntry(found)
+          ? {
+              ...found,
+              key: `${found.key}|${found.text.toLowerCase()}`,
+              variant: undefined,
+              occurrences: 1,
+            }
+          : found;
         if (el.variant) {
           variants.push({ el, frame });
           continue;
@@ -132,7 +172,7 @@ export async function captureStates(
   let latest: Awaited<ReturnType<typeof collectPage>> = { main: [], variants: [] };
   const mine: Target[] = [];
   const openKey = (el: Collected) =>
-    `${job.persona ?? ""}|${job.locale}|${job.viewport}|${el.key}|${el.text.toLowerCase()}`;
+    `${only ? `${job.routeKey}|` : ""}${job.persona ?? ""}|${job.locale}|${job.viewport}|${el.key}|${el.text.toLowerCase()}`;
   const stats = { found: 0, duplicates: 0, truncated: false };
   const register = (el: Collected, frame: Frame) => {
     stats.found++;
@@ -141,6 +181,7 @@ export async function captureStates(
       job,
       el,
       mine.length >= settings.max || Date.now() > deadline,
+      Boolean(only),
     );
     if (verdict.kind === "seen") stats.duplicates++;
     if (verdict.kind === "skipped") stats.truncated = true;
@@ -158,6 +199,7 @@ export async function captureStates(
     scopes,
     collect: collectIn,
     register,
+    wants,
     ignore: settings.ignore,
     componentAttribute: settings.componentAttribute,
     async remark() {
@@ -179,7 +221,8 @@ export async function captureStates(
   const unguard = await installWriteGuard(page, blocked, allowWrites);
   // Après la garde : une écriture simulée répond, sans partir au serveur.
   const { mocks } = settings;
-  const unmock = mocks && (await installMocks(page, [mocks.layer], mocks, { blocked, allowWrites }));
+  const unmock =
+    mocks && (await installMocks(page, [mocks.layer], mocks, { blocked, allowWrites }));
   try {
     await scopes.enableMain();
     await page.mouse.move(viewport.width - 1, viewport.height - 1);
@@ -190,9 +233,10 @@ export async function captureStates(
     say(`states: ${latest.main.length} elements found`);
     let forcedCount = 0;
     for (const { el, frame } of latest.main) {
+      if (!relevant(el)) continue;
       const entry = register(el, frame);
       if (!entry) continue;
-      say(`states: element ${++forcedCount} (hover, focus, active)`);
+      say(`states: element ${++forcedCount} (${forced.join(", ") || "rest"})`);
       const target = mine.at(-1)!;
       // Nœud perdu en cours de route (DOM remplacé) : un second essai après remarquage.
       await forcedStates(ctx, target).catch(async () => {
@@ -203,7 +247,7 @@ export async function captureStates(
       });
     }
     // Survols et clics après les états forcés : ils peuvent modifier la page.
-    const tooltips = mine.filter((t) => t.el.tooltip);
+    const tooltips = wants("tooltip") ? mine.filter((t) => t.el.tooltip) : [];
     if (tooltips.length) say(`states: ${tooltips.length} tooltips`);
     for (const target of tooltips) {
       if (Date.now() > deadline) break;
@@ -211,7 +255,7 @@ export async function captureStates(
     }
     // Contenu montré en JS : éléments répétés (épingles, cartes) et cliquables d'abord, puis les autres.
     const rank = (t: Target) => (t.el.clickable ? 0 : t.el.occurrences > 1 ? 1 : 2);
-    const probes = mine
+    const probes = (wants("tooltip") || wants("open") ? mine : [])
       .filter(
         (t) => !t.el.openable && !t.el.isField && !t.entry.states.tooltip?.file && !t.entry.error,
       )
@@ -233,7 +277,7 @@ export async function captureStates(
       }
     }
     // Copie : les items des menus ouverts s'ajoutent à `mine` pendant la boucle.
-    const menus = mine.filter((t) => t.el.openable);
+    const menus = wants("open") ? mine.filter((t) => t.el.openable) : [];
     for (const [i, target] of menus.entries()) {
       if (Date.now() > deadline) {
         stats.truncated = true;
@@ -269,7 +313,7 @@ export async function captureStates(
           el.text &&
           !store.opened.has(openKey(el)),
       );
-    for (let queue = pending(); queue.length;) {
+    for (let queue = wants("open") ? pending() : []; queue.length;) {
       if (Date.now() > deadline || mine.length >= settings.max) {
         stats.truncated = true;
         break;
@@ -305,6 +349,10 @@ export async function captureStates(
     await scopes.detach();
     await cdp.detach().catch(() => undefined);
   }
+  // États choisis : un élément qui n'en a aucun (désactivé, sans bulle) n'entre pas dans le rapport.
+  const empty = only ? mine.filter((t) => !hasVariant(t, forced.length > 0)) : [];
+  for (const { entry } of empty) store.items.delete(itemId(entry));
+  const captured = mine.length - empty.length;
   const ms = Date.now() - started;
   recordPage(store, {
     ...pageRef(job),
@@ -312,10 +360,10 @@ export async function captureStates(
     viewport: job.viewport,
     ...(job.persona ? { persona: job.persona } : {}),
     ...stats,
-    captured: mine.length,
+    captured,
     ms,
   });
-  return { captured: mine.length, duplicates: stats.duplicates, truncated: stats.truncated, ms };
+  return { captured, duplicates: stats.duplicates, truncated: stats.truncated, ms };
 }
 
 /** Réunit les états de toutes les pages du rapport dans `states.json` et rend son contenu. */

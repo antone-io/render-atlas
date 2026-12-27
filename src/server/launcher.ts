@@ -7,6 +7,7 @@ import { createInterface } from "node:readline";
 import { captureOptions, readFlags } from "../capture/options.js";
 import type { ResolvedConfig } from "../config/load-config.js";
 import { pageId } from "../report/sources-types.js";
+import { VARIANT_KEYS, type VariantKey } from "../report/states-types.js";
 import type { RefreshRequest, RefreshStatus } from "../report/stale-types.js";
 import type { Summary } from "../report/types.js";
 import { readLiveJson } from "../report/read-report.js";
@@ -19,8 +20,8 @@ import { findLatestReport, findReport } from "./reports.js";
 const MAX_LOG = 5000;
 /** Une ligne trop longue (JSON, trace) est coupée : le log reste lisible. */
 const MAX_LINE = 4000;
-/** Corps d'une requête : quelques options, jamais plus. */
-const MAX_BODY = 16 * 1024;
+/** Corps d'une requête : quelques options, ou la liste des pages d'un groupe du canevas. */
+const MAX_BODY = 256 * 1024;
 /** Délai entre SIGINT (la CLI révoque la session) et SIGKILL. */
 const KILL_AFTER_MS = 10_000;
 const REPORT_LINE = /^\[render-atlas\] report: (.+)$/;
@@ -91,6 +92,18 @@ export function runRequestToFlags(body: unknown): string[] {
     flags.push("--name", req.name);
   }
   return flags;
+}
+
+/** États demandés par la page : seuls les mots connus arrivent à la commande. */
+function variantFlags(variants: unknown): string[] {
+  if (variants === undefined) return [];
+  if (
+    !Array.isArray(variants) ||
+    !variants.length ||
+    !variants.every((key) => VARIANT_KEYS.includes(key as VariantKey))
+  )
+    throw new HttpError(400, `variants: ${VARIANT_KEYS.join(", ")}`);
+  return ["--variants", [...new Set(variants)].join(",")];
 }
 
 /** Commande à copier : valeurs entre apostrophes dès qu'elles ont un caractère du shell. */
@@ -244,7 +257,7 @@ export function createLauncher(input: {
    */
   function startRefresh(body: unknown): RunStatus {
     if (run?.state === "running") throw new HttpError(409, "A capture is already running");
-    const { report, pages } = (body ?? {}) as Partial<RefreshRequest>;
+    const { report, pages, variants } = (body ?? {}) as Partial<RefreshRequest>;
     const dir =
       typeof report === "string" ? findReport(config.outDir, encodeURIComponent(report)) : null;
     if (!dir) throw new HttpError(400, "report: unknown report");
@@ -260,11 +273,12 @@ export function createLauncher(input: {
       if (ids.some((id) => !known.has(id))) throw new HttpError(400, "pages: unknown page");
     }
     if (!ids.length) throw new HttpError(400, "No page to refresh");
+    const flags = [...variantFlags(variants), ...configFlags];
     // Toutes les pages obsolètes : la commande les retrouve seule, elle reste courte.
     const picked = pages === undefined ? [] : ids;
     return launch({
-      command: commandLine([rel(dir), ...picked, ...configFlags], "refresh"),
-      args: ["refresh", dir, ...picked, ...configFlags],
+      command: commandLine([rel(dir), ...picked, ...flags], "refresh"),
+      args: ["refresh", dir, ...picked, ...flags],
       refresh: { report: path.basename(dir), pages: ids, done: 0, state: "running" },
       reportDir: rel(dir),
     });

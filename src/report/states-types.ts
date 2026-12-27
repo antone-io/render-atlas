@@ -18,6 +18,20 @@ export const STATE_KEYS = [
 
 export type StateKey = (typeof STATE_KEYS)[number];
 
+/**
+ * États demandés à part pour une page (`render-atlas refresh --variants`). `open` vaut pour tous les
+ * `open-*`. Le repos est toujours repris : les autres états se comparent à lui.
+ */
+export const VARIANT_KEYS = [
+  "hover",
+  "focus",
+  "active",
+  "open",
+  "tooltip",
+] as const satisfies readonly StateKey[];
+
+export type VariantKey = (typeof VARIANT_KEYS)[number];
+
 /** Un état : une capture, ou `same` (aucun changement visuel), ou une note (clic impossible…). */
 export type StateShot = {
   /** Chemin du PNG, relatif au dossier du rapport. */
@@ -63,6 +77,11 @@ export type StatesItem = {
    * action qui le montre. Posé sur le contenu apparu et sur les éléments capturés dedans.
    */
   shownBy?: { trigger: string; text: string; action: "hover" | "click" };
+  /**
+   * Pris à la demande pour cette page (`refresh --variants`) : le même type peut aussi avoir un
+   * élément sur une autre page, et seuls les états demandés sont là.
+   */
+  variants?: true;
 };
 
 /** Bilan d'une page. */

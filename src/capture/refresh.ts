@@ -4,8 +4,14 @@ import path from "node:path";
 import type { ResolvedConfig } from "../config/load-config.js";
 import { recoverReport, writeJson } from "../report/read-report.js";
 import type { ScenariosReport } from "../report/scenarios-types.js";
-import { pageId, type SourcesJson } from "../report/sources-types.js";
-import type { StatesItem, StatesJson } from "../report/states-types.js";
+import { pageId, type PageSources, type SourcesJson } from "../report/sources-types.js";
+import type {
+  StatesItem,
+  StatesJson,
+  StatesPage,
+  StateShot,
+  VariantKey,
+} from "../report/states-types.js";
 import type { PageResult, Summary } from "../report/types.js";
 import { writeReportPages } from "../report/write-pages.js";
 import { fromSourcesJson, toSourcesJson } from "../sources/fingerprint.js";
@@ -13,7 +19,7 @@ import { readSources, SOURCES_FILE, stalePages } from "../sources/stale.js";
 import type { Job } from "./jobs.js";
 import { captureOptions, type CaptureOptions } from "./options.js";
 import { runCapture, type Logger, type Selection } from "./run.js";
-import { itemId } from "./states/store.js";
+import { itemId, pageItemId } from "./states/store.js";
 
 /** Dossier des pages refaites, dans le rapport. `_` : ne peut pas être une persona. */
 export const REFRESH_DIR = "_refresh";
@@ -84,6 +90,46 @@ function otherStates(states: StatesJson | null, redone: Set<string>): StatesItem
     }));
 }
 
+/** Un état déjà capturé n'est pas remplacé par une simple note (clic impossible…). */
+const isShown = (shot: StateShot | undefined) => Boolean(shot?.file || shot?.same);
+
+/**
+ * États demandés (`--variants`) → rapport : ajoutés à ceux de leur page. Les autres états de la page
+ * et les éléments des autres pages ne changent pas.
+ */
+function addVariants(old: StatesJson | null, next: StatesJson, redone: Set<string>): StatesJson {
+  const items = new Map((old?.items ?? []).map((item) => [pageItemId(item), item]));
+  for (const item of next.items) {
+    if (!redone.has(pageOf(item))) continue;
+    const id = pageItemId(item);
+    const known = items.get(id);
+    if (!known) {
+      items.set(id, item);
+      continue;
+    }
+    const shots = Object.entries(item.states).filter(
+      ([key, shot]) => isShown(shot) || !isShown(known.states[key as keyof StatesItem["states"]]),
+    );
+    if (!shots.length) continue;
+    const { error: _error, ...before } = known;
+    items.set(id, {
+      ...before,
+      ...(item.error ? { error: item.error } : {}),
+      occurrences: item.occurrences,
+      states: { ...known.states, ...Object.fromEntries(shots) },
+    });
+  }
+  const pages = new Map((old?.pages ?? []).map((page) => [pageId(page), page]));
+  for (const page of next.pages) {
+    const id = pageId(page);
+    if (!redone.has(id)) continue;
+    const known: StatesPage = pages.get(id) ?? page;
+    const captured = [...items.values()].filter((item) => pageOf(item) === id).length;
+    pages.set(id, { ...known, captured, truncated: known.truncated || page.truncated });
+  }
+  return { items: [...items.values()], pages: [...pages.values()] };
+}
+
 /** Une bonne image n'est pas remplacée par celle d'un site arrêté ou en erreur. */
 function refusal(next: PageResult, before: PageResult): string | null {
   if (!next.file) return next.error ?? "no image";
@@ -93,18 +139,37 @@ function refusal(next: PageResult, before: PageResult): string | null {
   return next.warnings?.[0] ?? (next.loading ? "loading still visible" : `HTTP ${next.status}`);
 }
 
+/** États demandés mais pas pris : la page reste comme avant, avec la raison. */
+function missingStates({ states }: PageResult): string | null {
+  if (!states) return "variants not captured: the page was not ready";
+  return "error" in states ? `variants not captured: ${states.error}` : null;
+}
+
+/** Élément dont les images sont dans le dossier du rafraîchissement. */
+const movedItem = (item: StatesItem, moved: (file: string) => string): StatesItem => ({
+  ...item,
+  states: Object.fromEntries(
+    Object.entries(item.states).map(([key, shot]) => [
+      key,
+      shot.file ? { ...shot, file: moved(shot.file) } : shot,
+    ]),
+  ),
+});
+
 /**
  * Met les pages refaites dans le rapport. Leurs images restent dans `_refresh/<date>/` et les
  * anciennes ne bougent pas : seules les données changent de fichier. Un nouveau chemin évite aussi
  * au navigateur de montrer l'ancienne image, déjà chargée.
  * `done` : pages déjà mises, laissées telles quelles. `live` : données d'une capture en cours, dont
- * les fichiers ne sont pas encore écrits.
+ * les fichiers ne sont pas encore écrits. `variants` : états ajoutés à ceux de la page, qui garde
+ * aussi ses scénarios.
  */
 export function mergeRefresh(
   target: string,
   from: string,
   done: ReadonlySet<string> = new Set(),
   live?: Record<string, unknown>,
+  variants = false,
 ): RefreshResult {
   const nextJson = <T>(name: string) =>
     live ? ((live[name] ?? null) as T | null) : readJson<T>(path.join(from, name));
@@ -122,13 +187,19 @@ export function mergeRefresh(
     const id = pageId(before);
     const r = fresh.get(id);
     if (!r) return before;
-    const reason = refusal(r, before);
+    const reason = refusal(r, before) ?? (variants ? missingStates(r) : null);
     if (reason) {
       kept.push({ id, reason });
       return before;
     }
     redone.add(id);
-    return { ...r, file: moved(r.file!), refreshedAt: at };
+    const { scenarios } = before;
+    return {
+      ...r,
+      file: moved(r.file!),
+      refreshedAt: at,
+      ...(variants && scenarios ? { scenarios } : {}),
+    };
   });
   const loading = summary.results.filter((r) => r.loading).length;
   const failed = summary.results.filter((r) => !r.ok && !r.loading).length;
@@ -136,8 +207,14 @@ export function mergeRefresh(
   summary.counts = { ...summary.counts, ok, failed, loading };
 
   const oldStates = readJson<StatesJson>(path.join(target, "states.json"));
-  const newStates = nextJson<StatesJson>("states.json");
-  if (newStates) {
+  const captured = nextJson<StatesJson>("states.json");
+  const newStates = captured && {
+    ...captured,
+    items: captured.items.map((item) => (redone.has(pageOf(item)) ? movedItem(item, moved) : item)),
+  };
+  if (newStates && variants)
+    writeJson(path.join(target, "states.json"), addVariants(oldStates, newStates, redone));
+  else if (newStates) {
     const items = new Map(otherStates(oldStates, redone).map((item) => [itemId(item), item]));
     for (const item of newStates.items) {
       const id = itemId(item);
@@ -147,14 +224,8 @@ export function mergeRefresh(
         if (known) known.alsoOn = [...new Set([...known.alsoOn, ...item.alsoOn])];
         continue;
       }
-      const states = Object.fromEntries(
-        Object.entries(item.states).map(([key, shot]) => [
-          key,
-          shot?.file ? { ...shot, file: moved(shot.file) } : shot,
-        ]),
-      );
       const also = known ? [...known.alsoOn, known.page.routeKey] : [];
-      items.set(id, { ...item, states, alsoOn: [...new Set([...item.alsoOn, ...also])] });
+      items.set(id, { ...item, alsoOn: [...new Set([...item.alsoOn, ...also])] });
     }
     const pages = [
       ...(oldStates?.pages ?? []).filter((p) => !redone.has(pageId(p))),
@@ -182,11 +253,21 @@ export function mergeRefresh(
   const oldSources = readSources(target);
   const base = oldSources ?? newSources;
   if (base) {
-    const pages = oldSources ? fromSourcesJson(oldSources) : new Map();
-    const recent = newSources ? fromSourcesJson(newSources) : new Map();
+    const read = (json: SourcesJson | null) =>
+      json ? fromSourcesJson(json) : new Map<string, PageSources>();
+    const pages = read(oldSources);
+    const recent = read(newSources);
+    // Variante ajoutée : les autres états et les scénarios de la page montrent encore l'ancien code.
+    const older = new Set(variants ? (oldStates?.items ?? []).map(pageOf) : []);
+    if (variants) for (const r of summary.results) if (r.scenarios) older.add(pageId(r));
     for (const id of redone) {
       const own = recent.get(id);
-      if (own) pages.set(id, own);
+      const before = older.has(id) ? pages.get(id) : undefined;
+      if (own && before) {
+        const names = new Set(before.files.map(([file]) => file));
+        const added = own.files.filter(([file]) => !names.has(file));
+        pages.set(id, { ...before, files: [...before.files, ...added] });
+      } else if (own) pages.set(id, own);
       else pages.delete(id);
     }
     const root = oldSources?.root ?? path.relative(target, path.resolve(from, base.root));
@@ -222,18 +303,22 @@ export async function checkSite(baseUrl: string): Promise<void> {
  * Refait des pages dans un rapport existant, avec ses réglages (densité, états, scénarios).
  * Sans `pages` : toutes celles dont le code a changé. Chaque page entre dans le rapport dès qu'elle
  * est finie. Un arrêt garde les pages déjà refaites.
+ * `variants` : seulement ces états, même sans `--states` au départ. L'image de la page est refaite
+ * aussi : ses états et elle montrent le même code.
  */
 export async function refreshReport(input: {
   config: ResolvedConfig;
   target: string;
   pages?: string[];
+  /** États à ajouter à ces pages (`--variants`). */
+  variants?: VariantKey[];
   /** Flags de la CLI (`--workers`). */
   flags?: Record<string, string>;
   log: Logger;
   onCleanup?: (cleanup: () => Promise<void>) => void;
   viewerDir?: string;
 }): Promise<RefreshResult> {
-  const { config, target, log } = input;
+  const { config, target, log, variants } = input;
   recoverReport(target);
   const summary = readJson<Summary>(path.join(target, "summary.json"));
   if (!summary) throw new Error(`No readable report (summary.json) in ${target}`);
@@ -254,20 +339,22 @@ export async function refreshReport(input: {
     viewports: unique("viewport"),
     workers: limits.workers,
     scale: scale || limits.scale,
-    states: states
-      ? {
-          max: statesMax ?? limits.states!.max,
-          timeoutMs: statesTime ? statesTime * 1000 : limits.states!.timeoutMs,
-        }
-      : null,
-    scenarios: Boolean(scenarios),
+    states:
+      states || variants
+        ? {
+            ...(variants ? { only: variants } : {}),
+            max: statesMax ?? limits.states!.max,
+            timeoutMs: statesTime ? statesTime * 1000 : limits.states!.timeoutMs,
+          }
+        : null,
+    scenarios: Boolean(scenarios) && !variants,
     // Ordre de la config : une session après l'autre.
     personas: config.personas.map((p) => p.id).filter((id) => jobs.some((j) => j.persona === id)),
   };
   const redone = new Set(jobs.map((job) => pageId(job)));
   const merged = new Set<string>();
   const merge = (from: string, live?: Record<string, unknown>) => {
-    const result = mergeRefresh(target, from, merged, live);
+    const result = mergeRefresh(target, from, merged, live, Boolean(variants));
     for (const id of result.refreshed) {
       merged.add(id);
       // Lu par le lanceur (`UPDATED_LINE`) : la galerie retire l'attente de cette image.
@@ -277,8 +364,12 @@ export async function refreshReport(input: {
   };
   const selection: Selection = {
     jobs,
-    known: summary.results.map((r) => ({ url: r.url, locale: r.locale, viewport: r.viewport })),
-    states: states ? otherStates(readJson(path.join(target, "states.json")), redone) : [],
+    known: summary.results,
+    // États demandés pour cette page : pris même si elle mène à une autre page du rapport, et même
+    // si une autre page a déjà ces éléments.
+    statesAnywhere: Boolean(variants),
+    states:
+      states && !variants ? otherStates(readJson(path.join(target, "states.json")), redone) : [],
     onPages: (from, live) => void merge(from, live),
   };
   const work = async (): Promise<RefreshResult> => {

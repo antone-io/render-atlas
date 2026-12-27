@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { importsFrom, parseImports } from "../../../../src/sources/imports.js";
+import { importsFrom, parseImports, parseLazyImports } from "../../../../src/sources/imports.js";
 
 describe("importsFrom", () => {
   it("reads scripts and styles, nothing else", () => {
@@ -28,6 +28,13 @@ const e = () => import("./e");`,
     expect(
       parseImports("a.ts", `import type { A } from "./a";\nexport type { B } from "./b";`),
     ).toEqual([]);
+    expect(parseImports("a.ts", `import { type A, type B } from "./a";`)).toEqual([]);
+    expect(parseImports("a.ts", `import { type A, b } from "./a";`)).toEqual(["./a"]);
+  });
+
+  it("tells apart what is loaded only on demand", () => {
+    const code = `import "./both"; import("./both"); lazy(() => import("./menu")); require("./now");`;
+    expect([...parseLazyImports("a.tsx", code)]).toEqual(["./menu"]);
   });
 
   it("finds imports and files of a style", () => {
