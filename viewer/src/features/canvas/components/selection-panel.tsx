@@ -77,7 +77,7 @@ export const SelectionPanel: FC<Props> = ({ ref, item, density, onClose, onFit, 
       <div className="flex flex-wrap items-center gap-1.5">
         <Badge tone="neutral">{kind}</Badge>
         {item.failed && <Badge tone="danger">Failed</Badge>}
-        <StaleBadge id={pageId} />
+        <StaleBadge id={pageId} file={item.file} />
       </div>
       <dl className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-xs">
         {rows.map(([dt, dd], i) => (

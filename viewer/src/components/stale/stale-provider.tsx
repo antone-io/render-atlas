@@ -1,9 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FC, type ReactNode } from "react";
+import type { Removal } from "@core/report/shown";
 import type { VariantKey } from "@core/report/states-types";
 import type { StaleReport } from "@core/report/stale-types";
-import { startRefresh, stopRun } from "@/features/launcher/libs/api";
+import type { UndoAction } from "@core/report/undo";
+import {
+  moveHistory as postHistory,
+  removeShown,
+  startRefresh,
+  stopRun,
+} from "@/features/launcher/libs/api";
 import { displayedReport, embeddedData, notifyReportChange } from "@/libs/report-source";
 import { isStaleReport, waitingPages } from "@/libs/stale";
 import { NO_STALE, StaleContext, type Stale } from "./stale-context";
@@ -107,6 +114,31 @@ export const StaleProvider: FC<{ children: ReactNode }> = ({ children }) => {
   const stop = useCallback(() => {
     stopRun().catch((e: unknown) => setError(messageOf(e)));
   }, []);
+  const remove = useCallback(
+    (removal: Removal) => {
+      if (!shown) return;
+      setError(null);
+      removeShown({ report: shown, ...removal })
+        .catch((e: unknown) => setError(messageOf(e)))
+        .finally(() => pollRef.current());
+    },
+    [shown],
+  );
+  const moveHistory = useCallback(
+    async (action: UndoAction) => {
+      if (!shown) return null;
+      setError(null);
+      try {
+        return (await postHistory({ report: shown, action })).label;
+      } catch (e: unknown) {
+        setError(messageOf(e));
+        return null;
+      } finally {
+        pollRef.current();
+      }
+    },
+    [shown],
+  );
   const clearError = useCallback(() => setError(null), []);
 
   // Même ensemble tant que la liste ne change pas : pendant un rafraîchissement, l'avancée arrive
@@ -133,9 +165,11 @@ export const StaleProvider: FC<{ children: ReactNode }> = ({ children }) => {
       error,
       refresh,
       stop,
+      remove,
+      moveHistory,
       clearError,
     };
-  }, [report, ids, error, refresh, stop, clearError]);
+  }, [report, ids, error, refresh, stop, remove, moveHistory, clearError]);
 
   return <StaleContext.Provider value={value}>{children}</StaleContext.Provider>;
 };

@@ -158,4 +158,21 @@ describe("collectElements (real browser)", () => {
     expect(plain).toBeTruthy();
     expect(plain!.text).not.toBe("on");
   });
+
+  it("flags what a click can check, and prefers one not checked yet when asked", async (ctx) => {
+    const page = await newPage(() => ctx.skip());
+    await page.setContent(`
+      <label><input type="checkbox" checked>News</label>
+      <label><input type="checkbox">Offers</label>
+      <button role="switch" aria-checked="false">Dark</button>
+      <button role="switch" aria-checked="false" style="color:red">Delete all</button>
+      <button role="switch" aria-checked="false" style="color:blue" disabled>Off</button>
+      <button aria-pressed="false">Bold</button>`);
+    const checkable = async (preferUnchecked: boolean) =>
+      (await page.evaluate(collectElements, { ...ARGS, preferUnchecked }))
+        .filter((e) => e.checkable)
+        .map((e) => e.text);
+    expect(await checkable(false)).toEqual(["News", "Dark"]);
+    expect(await checkable(true)).toEqual(["Offers", "Dark"]);
+  });
 });

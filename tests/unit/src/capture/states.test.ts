@@ -6,7 +6,12 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import type { VariantKey } from "../../../../src/report/states-types.js";
 import type { Job } from "../../../../src/capture/jobs.js";
-import { captureStates, frameLabel, writeStatesJson } from "../../../../src/capture/states.js";
+import {
+  captureStates,
+  frameLabel,
+  hasToggles,
+  writeStatesJson,
+} from "../../../../src/capture/states.js";
 import { collectElements, type Collected } from "../../../../src/capture/states/collect.js";
 import {
   clipAround,
@@ -415,6 +420,91 @@ describe("captureStates (real browser)", () => {
       expect(Object.keys(open)).toEqual(["Menu"]);
       expect(open.Menu).toEqual(["rest", "open", "open-hover", "open-active", "open-focus"]);
       expect(await statesFor(["tooltip"])).toEqual({ Help: ["rest", "tooltip"], Bubble: ["rest"] });
+    } finally {
+      await browser.close();
+    }
+  }, 60_000);
+
+  it("captures toggles once checked, without a write, and puts the page back", async (ctx) => {
+    const browser = await chromium.launch().catch(() => null);
+    if (!browser) return ctx.skip();
+    const temp = makeTempDir();
+    cleanup = temp.cleanup;
+    try {
+      const page = await browser.newPage({ viewport: { width: 900, height: 600 } });
+      const html = `<style>
+          .sr { position: absolute; width: 1px; height: 1px; opacity: 0 }
+          .box { display: inline-block; width: 90px; height: 24px; background: #eee }
+          .sr:checked + .box { background: #60f }
+          [role=switch] { width: 60px; height: 24px; background: #ccc }
+          [role=switch][aria-checked=true] { background: #0a0 }
+        </style>
+        <p><label><input type="checkbox" class="sr"><span class="box">Terms</span></label></p>
+        <p><input type="radio" name="plan" checked aria-label="Free"><input type="radio" name="plan" aria-label="Pro"></p>
+        <p><input type="checkbox" class="on" checked aria-label="News"></p>
+        <p><button role="switch" aria-checked="false" id="s">Alerts</button></p>
+        <p><button role="switch" aria-checked="false" id="dead" style="border:0">Stuck</button></p>
+        <p><button>Plain</button></p>
+        <script>
+          window.log = [];
+          document.onclick = (e) => e.target.matches("input, button") && log.push(e.target.id || e.target.type);
+          const s = document.querySelector("#s");
+          // Réglage enregistré : optimiste, puis remis si l'écriture échoue.
+          s.onclick = () => {
+            const on = s.getAttribute("aria-checked") === "true";
+            s.setAttribute("aria-checked", String(!on));
+            localStorage.setItem("alerts", String(!on));
+            fetch("/save", { method: "POST" }).catch(() => s.setAttribute("aria-checked", "false"));
+          };
+        </script>`;
+      const posts: string[] = [];
+      let loads = 0;
+      await page.route("http://app.localhost/**", (route) => {
+        if (route.request().method() === "POST") posts.push(route.request().url());
+        return route.fulfill({ contentType: "text/html", body: html });
+      });
+      const load = async () => {
+        loads++;
+        await page.goto("http://app.localhost/home");
+      };
+      const statesFor = async (only?: VariantKey[]) => {
+        await load();
+        await captureStates(page, job("home"), temp.dir, {
+          max: 50,
+          timeoutMs: 60_000,
+          only,
+          reload: load,
+          ignore: [],
+          componentAttribute: "data-component",
+        });
+        return Object.fromEntries(writeStatesJson(temp.dir).items.map((i) => [i.text, i.states]));
+      };
+      const settings = { ignore: [], componentAttribute: "data-component" };
+      await page.setContent("<button>Save</button><input type=checkbox disabled>");
+      expect(await hasToggles(page, settings)).toBe(false);
+      await load();
+      expect(await hasToggles(page, settings)).toBe(true);
+      const states = await statesFor(["checked"]);
+      expect(Object.keys(states).sort()).toEqual(["Alerts", "News", "Pro", "Terms"]);
+      for (const text of ["Alerts", "Pro", "Terms", "News"])
+        expect(states[text]!.checked?.file, text).toBeTruthy();
+      expect(states.News!.checked!.note).toBe("Shown unchecked: it is checked at rest");
+      expect(states.Terms!.checked!.note).toBeUndefined();
+      const png = (file?: string) => readFileSync(path.join(temp.dir, file!));
+      expect(png(states.Alerts!.checked!.file)).not.toEqual(png(states.Alerts!.rest!.file));
+      expect(posts).toEqual([]);
+      expect(loads).toBeGreaterThan(1);
+      // Réglage remis, page comme au départ.
+      expect(await page.evaluate(() => localStorage.getItem("alerts"))).toBeNull();
+      expect(await page.locator("#s").getAttribute("aria-checked")).toBe("false");
+      expect(await page.locator(".sr").isChecked()).toBe(false);
+
+      // `--states` : jamais de clic sur un réglage.
+      const all = await statesFor();
+      expect(Object.values(all).some((s) => s.checked)).toBe(false);
+      expect(await page.evaluate(() => (window as unknown as { log: string[] }).log)).not.toContain(
+        "s",
+      );
     } finally {
       await browser.close();
     }

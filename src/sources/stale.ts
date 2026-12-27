@@ -1,8 +1,10 @@
 import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
+import { shownIn, type Shown } from "../report/shown.js";
 import type { SourcesJson } from "../report/sources-types.js";
 import type { SourceChange, StaleReport } from "../report/stale-types.js";
+import { undoState } from "../report/undo.js";
 import { FileHashes } from "./files.js";
 import { findRouteFiles, type DirCache } from "./route-files.js";
 import { UsedParts } from "./used.js";
@@ -50,6 +52,29 @@ function sourcesOf(reportDir: string): SourcesJson | null {
   return json;
 }
 
+const readJson = (file: string) => {
+  try {
+    return JSON.parse(readFileSync(file, "utf8")) as never;
+  } catch {
+    return null;
+  }
+};
+
+const shownBy = new Map<string, { stamp: string; shown: Shown }>();
+
+/** Relu seulement quand un des trois fichiers change : la galerie demande sans arrêt. */
+function shownOf(reportDir: string): Shown {
+  const files = ["states.json", "scenarios.json", "summary.json"].map((name) =>
+    path.join(reportDir, name),
+  );
+  const stamp = files.map(stampOf).join("|");
+  const known = shownBy.get(reportDir);
+  if (known?.stamp === stamp) return known.shown;
+  const shown = shownIn(readJson(files[0]!), readJson(files[1]!), readJson(files[2]!));
+  shownBy.set(reportDir, { stamp, shown });
+  return shown;
+}
+
 /**
  * Compare le code actuel à celui de chaque capture, par contenu : un fichier modifié sans commit
  * compte, un fichier remis comme avant ne compte plus. Un layout ajouté depuis compte aussi. D'une
@@ -62,6 +87,8 @@ export function staleReport(reportDir: string): StaleReport {
     revision: stampOf(path.join(reportDir, "summary.json")),
     pages: {},
     causes: [],
+    history: undoState(reportDir),
+    shown: shownOf(reportDir),
   };
   const json = sourcesOf(reportDir);
   if (!json) return report;

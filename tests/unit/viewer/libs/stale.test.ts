@@ -1,10 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import type { SourceChange, StaleReport } from "../../../../src/report/stale-types.js";
+import type {
+  RefreshStatus,
+  SourceChange,
+  StaleReport,
+} from "../../../../src/report/stale-types.js";
 import {
   causeLines,
   changeLines,
   codeText,
+  isFresh,
   isStaleReport,
   waitingPages,
 } from "../../../../viewer/src/libs/stale.js";
@@ -67,5 +72,19 @@ describe("codeText", () => {
   it("says nothing without server data", () => {
     expect(codeText(null, "a")).toBeNull();
     expect(codeText(report, undefined)).toBeNull();
+  });
+});
+
+describe("isFresh", () => {
+  const running = { report: "r", pages: ["a"], done: 0, state: "running", dir: "_refresh/one" };
+  it("is true for the images of the running refresh only", () => {
+    const refresh = running as RefreshStatus;
+    expect(isFresh(refresh, "_refresh/one/states/a.png")).toBe(true);
+    expect(isFresh(refresh, "_refresh/one-more/a.png")).toBe(false);
+    expect(isFresh(refresh, "en/desktop/a.png")).toBe(false);
+    expect(isFresh(refresh, null)).toBe(false);
+    expect(isFresh({ ...refresh, state: "done" }, "_refresh/one/a.png")).toBe(false);
+    expect(isFresh({ ...refresh, dir: undefined }, "_refresh/one/a.png")).toBe(false);
+    expect(isFresh(null, "_refresh/one/a.png")).toBe(false);
   });
 });

@@ -34,6 +34,11 @@ export type PageResult = {
   mocks?: string[];
   /** À la capture : un chargement encore visible, ou une zone principale encore vide. */
   loading?: boolean;
+  /**
+   * La page montre une case, une radio ou un interrupteur à cocher : la variante `checked` y a un
+   * sens. Absent : page pas prête, ou capturée avant ce champ.
+   */
+  toggles?: boolean;
   ok: boolean;
   error?: string;
   ms: number;

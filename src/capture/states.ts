@@ -21,7 +21,10 @@
  * Un exemplaire par type d'élément et par écran : un type déjà capturé sur une autre page est
  * seulement noté (« vu aussi sur »).
  *
- * 4. Déclencheurs d'un type déjà vu mais au texte différent (« Nouveau lien » après « Ajouter un
+ * 4. Cases, radios et interrupteurs cochés : vrai clic, puis second clic pour remettre. Seulement à la
+ *    demande (`refresh --variants checked`) : `--states` ne change aucun réglage.
+ *
+ * 5. Déclencheurs d'un type déjà vu mais au texte différent (« Nouveau lien » après « Ajouter un
  *    breakpoint ») : pas d'états forcés, seulement un clic, une fois par texte, langue et écran sur
  *    le run ; ce qu'ils ouvrent est capturé s'il est nouveau (`shownBy` note le déclencheur).
  */
@@ -46,7 +49,7 @@ import {
   type StatesContext,
   type Target,
 } from "./states/interact.js";
-import { probeState } from "./states/probe.js";
+import { checkedState, probeState } from "./states/probe.js";
 import {
   itemId,
   pageRef,
@@ -81,6 +84,28 @@ export type StatesSettings = {
 // Libellés qui annoncent une action destructive : jamais cliqués.
 const DANGER_RE =
   /supprim|delete|retir|remove|d[ée]connect|logout|log out|sign out|archiv|bann|r[ée]voq|revoke|vider|empty trash/i;
+
+const TOGGLES =
+  "input[type=checkbox], input[type=radio], [role=checkbox], [role=switch], [role=radio]";
+
+/**
+ * La page montre-t-elle une case, une radio ou un interrupteur que la variante `checked` peut
+ * prendre ? Lu dans la page : le code dit seulement ce qui pourrait s'afficher.
+ */
+export async function hasToggles(
+  page: Page,
+  { ignore, componentAttribute }: Pick<StatesSettings, "ignore" | "componentAttribute">,
+): Promise<boolean> {
+  // Recherche rapide d'abord : la collecte lit le style de toute la page.
+  if (!(await page.locator(TOGGLES).count())) return false;
+  const found = await page.evaluate(collectElements, {
+    attr: ATTR,
+    dangerSource: DANGER_RE.source,
+    ignore,
+    componentAttribute,
+  });
+  return found.some((el) => el.checkable);
+}
 
 const blur = (page: Page) =>
   page
@@ -119,15 +144,18 @@ export async function captureStates(
     dangerSource: DANGER_RE.source,
     ignore: settings.ignore,
     componentAttribute: settings.componentAttribute,
+    preferUnchecked: Boolean(settings.only?.includes("checked")),
   };
   const collectIn = (frame: Frame, attr: string) =>
     frame.evaluate(collectElements, { ...args, attr });
   const { only } = settings;
-  const wants = (key: VariantKey) => !only || only.includes(key);
+  // `checked` clique sur des réglages : seulement à la demande.
+  const wants = (key: VariantKey) => (only ? only.includes(key) : key !== "checked");
   const forced = forcedKeys(wants);
   /** Peut avoir un des états demandés. */
   const relevant = (el: Collected) =>
     forced.length > 0 ||
+    (wants("checked") && Boolean(el.checkable)) ||
     (wants("open") && (el.openable || Boolean(el.probeClick))) ||
     (wants("tooltip") && (el.tooltip || (!el.openable && !el.isField)));
   /**
@@ -247,6 +275,22 @@ export async function captureStates(
       });
     }
     // Survols et clics après les états forcés : ils peuvent modifier la page.
+    const checks = wants("checked") ? mine.filter((t) => t.el.checkable && !t.entry.error) : [];
+    for (const [i, target] of checks.entries()) {
+      if (Date.now() > deadline) {
+        stats.truncated = true;
+        say("states: time limit reached");
+        break;
+      }
+      if (target.el.id === "absent") continue;
+      say(`states: checkbox ${i + 1}/${checks.length}`);
+      const clean = await checkedState(ctx, target).catch(() => false);
+      if (!clean) {
+        await settings.reload();
+        await scopes.reset();
+        await ctx.remark();
+      }
+    }
     const tooltips = wants("tooltip") ? mine.filter((t) => t.el.tooltip) : [];
     if (tooltips.length) say(`states: ${tooltips.length} tooltips`);
     for (const target of tooltips) {

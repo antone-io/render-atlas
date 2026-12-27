@@ -1,3 +1,4 @@
+import { readFileSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import path from "node:path";
 
@@ -9,6 +10,7 @@ import {
   runRequestToFlags,
   type Launcher,
 } from "../../../../src/server/launcher.js";
+import { beginStep } from "../../../../src/report/undo.js";
 import type { ReportHistory } from "../../../../src/report/history-types.js";
 import type { LauncherInfo, RunStatus } from "../../../../src/server/launcher-types.js";
 import { startViewServer } from "../../../../src/server/view-server.js";
@@ -115,6 +117,7 @@ if (args[0] === "refresh") {
     console.error("[render-atlas] ✗ en/desktop/kept kept its previous image: HTTP 500");
     process.exit(1);
   }
+  console.log("[render-atlas] 1 captures, 4 workers → " + path.relative(process.cwd(), path.join(path.resolve(args[1]), "_refresh/one")));
   console.log("[1/1] ✓ en desktop a (1.0 s)");
   console.log("[render-atlas] ✓ updated: en/desktop/a");
   process.exit(0);
@@ -435,7 +438,7 @@ describe("launcher server", () => {
     const run = await waitFor((r) => r.state !== "running");
     expect(run).toMatchObject({
       state: "done",
-      refresh: { done: 1, updated: ["en/desktop/a"], state: "done" },
+      refresh: { done: 1, updated: ["en/desktop/a"], dir: "_refresh/one", state: "done" },
     });
     expect(run.command).toBe("render-atlas refresh reports/refresh en/desktop/a");
     expect(((await request("/api/reports")).json() as ReportHistory).current).toBe(before);
@@ -452,6 +455,46 @@ describe("launcher server", () => {
       "render-atlas refresh reports/refresh en/desktop/a --variants hover,open",
     );
     expect(run.refresh).toMatchObject({ updated: ["en/desktop/a"], state: "done" });
+  });
+
+  it("undoes and redoes the last change of a report", async () => {
+    const undo = (body: object) => post("/api/undo", body);
+    expect((await undo({ report: "refresh", action: "drop" })).status).toBe(400);
+    expect((await undo({ report: "../refresh", action: "undo" })).status).toBe(400);
+    expect(
+      (
+        await post(
+          "/api/undo",
+          { report: "refresh", action: "undo" },
+          { origin: "http://evil.example" },
+        )
+      ).status,
+    ).toBe(403);
+    expect((await undo({ report: "refresh", action: "undo" })).json()).toEqual({ label: null });
+
+    const dir = path.join(tmp.dir, "reports/refresh");
+    const summary = () => readFileSync(path.join(dir, "summary.json"), "utf8");
+    const before = summary();
+    beginStep(dir, "Variants (hover) · 1 page");
+    writeFileSync(path.join(dir, "summary.json"), `${before} `);
+    const label = "Variants (hover) · 1 page";
+    expect((await undo({ report: "refresh", action: "undo" })).json()).toEqual({ label });
+    expect(summary()).toBe(before);
+    expect((await undo({ report: "refresh", action: "redo" })).json()).toEqual({ label });
+    expect(summary()).toBe(`${before} `);
+    await undo({ report: "refresh", action: "undo" });
+  });
+
+  it("removes variants from a report, for known words only", async () => {
+    const remove = (body: object) => post("/api/remove", { report: "refresh", ...body });
+    for (const body of [
+      { pages: ["a"] },
+      { pages: "a", variants: ["hover"] },
+      { pages: ["a"], variants: ["--config"] },
+      { pages: ["a"], variants: ["hover"], report: "../refresh" },
+    ])
+      expect((await remove(body)).status).toBe(400);
+    expect((await remove({ pages: ["a"], variants: ["hover"] })).json()).toEqual({ label: null });
   });
 
   it("gives the reason of a refresh that kept the previous image", async () => {

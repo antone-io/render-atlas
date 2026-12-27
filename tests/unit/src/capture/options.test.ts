@@ -246,13 +246,13 @@ describe("variantKeys", () => {
       "hover",
       "focus",
     ]);
-    expect(variantKeys("all")).toEqual(["hover", "focus", "active", "open", "tooltip"]);
+    expect(variantKeys("all")).toEqual(["hover", "focus", "active", "checked", "open", "tooltip"]);
   });
 
   it("refuses an unknown or empty list", () => {
     for (const value of ["", "rest", "hover,nope"])
       expect(() => variantKeys(value), value).toThrow(
-        "--variants: hover, focus, active, open, tooltip or all",
+        "--variants: hover, focus, active, checked, open, tooltip or all",
       );
   });
 });

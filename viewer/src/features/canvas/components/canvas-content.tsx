@@ -46,6 +46,7 @@ import { CanvasWorld } from "./canvas-world";
 import { GroupPanel } from "./group-panel";
 import { Minimap } from "./minimap";
 import { SelectionPanel } from "./selection-panel";
+import { UndoControls } from "./undo-controls";
 import { ZoomBar } from "./zoom-bar";
 
 type Props = { summary: Summary; states: StateSource[]; scenarios: ScenarioSource[] };
@@ -87,7 +88,7 @@ export const CanvasContent: FC<Props> = ({ summary, states, scenarios }) => {
   );
   useEffect(() => () => cancelAnimationFrame(flush.current), []);
 
-  const { report: staleReport, ids: stale, canRefresh, refreshing } = useStale();
+  const { report: staleReport, ids: stale, refreshing } = useStale();
   /** Vue d'avant le rechargement de la page, à remettre une fois. */
   const [savedView] = useState(() => readView(tabStorage(), displayedReport()));
   const viewToRestore = useRef(savedView);
@@ -199,11 +200,13 @@ export const CanvasContent: FC<Props> = ({ summary, states, scenarios }) => {
       // Double clic sur une rangée « Also here » : aller à l'original.
       const hit = items[i];
       const to = double && hit?.origin !== undefined ? items[hit.origin] : hit;
-      select(to);
+      // Second clic simple sur la seule capture choisie : elle n'est plus choisie.
+      const again = !double && to !== undefined && chosenSet.size === 1 && chosenSet.has(to.id);
+      select(again ? undefined : to);
       setMenu(null);
       if (double && to) focusItems([to]);
     },
-    [focusItems, items, select, toggle],
+    [chosenSet, focusItems, items, select, toggle],
   );
   const view = useCanvasView({
     viewportRef,
@@ -276,6 +279,8 @@ export const CanvasContent: FC<Props> = ({ summary, states, scenarios }) => {
   useEffect(() => {
     if (refreshing.size) touched.current = true;
   }, [refreshing, touched]);
+
+  const keepView = useCallback(() => void (touched.current = true), [touched]);
 
   // Cadrer après le rendu : le panneau de sélection doit être affiché pour calculer la zone libre.
   useEffect(() => {
@@ -359,11 +364,9 @@ export const CanvasContent: FC<Props> = ({ summary, states, scenarios }) => {
       const it = itemsRef.current[hitTest(e.clientX, e.clientY)];
       const box = vp.getBoundingClientRect();
       const point = worldPoint(viewRef.current, e.clientX - box.left, e.clientY - box.top);
-      // Le menu d'une section ne sert qu'à la refaire : rien à montrer sans `render-atlas ui`.
-      const section =
-        !it && canRefresh
-          ? sectionAt(shown.current?.sections ?? [], point.x, point.y, viewRef.current.z)
-          : undefined;
+      const section = it
+        ? undefined
+        : sectionAt(shown.current?.sections ?? [], point.x, point.y, viewRef.current.z);
       if (!it && !section) {
         setMenu(null);
         return;
@@ -388,7 +391,7 @@ export const CanvasContent: FC<Props> = ({ summary, states, scenarios }) => {
     };
     vp.addEventListener("contextmenu", onContextMenu);
     return () => vp.removeEventListener("contextmenu", onContextMenu);
-  }, [canRefresh, hitTest, viewRef]);
+  }, [hitTest, viewRef]);
 
   const images = useMemo(() => items.filter((i) => i.file).length, [items]);
   // « Also here » montre l'image d'une autre page : comptée une fois.
@@ -409,7 +412,9 @@ export const CanvasContent: FC<Props> = ({ summary, states, scenarios }) => {
     const found = layout?.sections.find((s) => s.routeKey === id);
     // « Also here » montre l'image d'une autre page : elle n'est pas à refaire avec la section.
     const own = found?.items.filter((it) => it.origin === undefined) ?? [];
-    return found ? { x, y, anchor, title: found.route, pageId: pagesOf(own) } : null;
+    // Les pages seulement : une section peut avoir des centaines d'états.
+    const context = own.filter((it) => it.kind === "page").map((it) => it.context);
+    return found ? { x, y, anchor, context, title: found.route, pageId: pagesOf(own) } : null;
   }, [menu, byId, layout]);
 
   return (
@@ -462,7 +467,9 @@ export const CanvasContent: FC<Props> = ({ summary, states, scenarios }) => {
               onZoomOut={() => zoomBy(0.8)}
               onReset={zoomTo100}
               onFit={fitAll}
-            />
+            >
+              <UndoControls onMove={keepView} />
+            </ZoomBar>
             <Minimap layout={layout} selected={chosen} view={view} />
           </>
         )}
@@ -490,7 +497,7 @@ export const CanvasContent: FC<Props> = ({ summary, states, scenarios }) => {
             }
           />
         )}
-        <CaptureMenu at={menuAt} onClose={closeMenu} />
+        <CaptureMenu at={menuAt} onClose={closeMenu} onRemove={keepView} />
       </div>
     </>
   );

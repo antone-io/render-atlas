@@ -32,6 +32,8 @@ export type PageSettings = {
     job: Job,
     reload: () => Promise<void>,
   ) => Promise<{ states?: StatesNote | null; scenarios?: ScenariosNote | null }>;
+  /** Case, radio ou interrupteur à cocher sur la page prête, noté dans le rapport. */
+  hasToggles?: (page: Page) => Promise<boolean>;
   /** Fichiers du projet chargés par le navigateur, états et scénarios compris. Null : pas sûr. */
   onModules?: (files: ReadonlySet<string> | null) => void;
 };
@@ -313,6 +315,9 @@ export async function capturePage(
     const unknown = (text: string) => !settings.ignoreErrors?.some((known) => text.includes(known));
     const pageErrorsAtCapture = pageErrors.filter(unknown);
     const requestErrorsAtCapture = requestErrors.filter(unknown);
+    const toggles = pageReady
+      ? await settings.hasToggles?.(page).catch(() => undefined)
+      : undefined;
     const extra =
       pageReady && settings.afterCapture ? await settings.afterCapture(page, job, reload) : {};
     await modules.read();
@@ -342,6 +347,7 @@ export async function capturePage(
       warnings,
       ...(mocks.length ? { mocks } : {}),
       loading: !ready,
+      ...(toggles === undefined ? {} : { toggles }),
       ok: status < 500 && ready && !networkError,
       ms: Date.now() - started,
       ...extra,

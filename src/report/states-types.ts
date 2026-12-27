@@ -9,6 +9,7 @@ export const STATE_KEYS = [
   "hover",
   "focus",
   "active",
+  "checked",
   "open",
   "open-hover",
   "open-focus",
@@ -20,12 +21,14 @@ export type StateKey = (typeof STATE_KEYS)[number];
 
 /**
  * États demandés à part pour une page (`render-atlas refresh --variants`). `open` vaut pour tous les
- * `open-*`. Le repos est toujours repris : les autres états se comparent à lui.
+ * `open-*`. `checked` (case, radio ou interrupteur, après un clic) n'existe qu'à la demande :
+ * `--states` ne change aucun réglage. Le repos est toujours repris : les autres états se comparent à lui.
  */
 export const VARIANT_KEYS = [
   "hover",
   "focus",
   "active",
+  "checked",
   "open",
   "tooltip",
 ] as const satisfies readonly StateKey[];

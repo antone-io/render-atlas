@@ -3,7 +3,7 @@
  * Fonctions pures (pas de DOM), imports relatifs : testées par Vitest depuis la racine du dépôt.
  */
 import {
-  formatCaptureContext,
+  formatCaptureContexts,
   imagePath,
   type CaptureContext,
 } from "../../../libs/capture-context.ts";
@@ -68,5 +68,8 @@ export function groupContext(
   items: readonly Pick<Item, "context">[],
   reportDir: string | null,
 ): string {
-  return [...new Set(items.map((it) => formatCaptureContext(it.context, reportDir)))].join("\n\n");
+  return formatCaptureContexts(
+    items.map((it) => it.context),
+    reportDir,
+  );
 }

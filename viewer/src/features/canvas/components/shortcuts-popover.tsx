@@ -18,6 +18,8 @@ const SHORTCUTS: [string[], string][] = [
   [["Shift", "Click"], "Add or remove a capture (also Ctrl + click)"],
   [["Shift", "Drag"], "Select with a frame"],
   [["Right click"], "Menu of a capture or a section"],
+  [["Ctrl", "Z"], "Undo the last capture or variants"],
+  [["Ctrl", "Y"], "Redo (also Ctrl + Shift + Z)"],
   [["/"], "Search (Enter: next, Shift+Enter: previous)"],
   [["Esc"], "Clear selection"],
 ];

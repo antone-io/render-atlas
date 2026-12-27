@@ -197,7 +197,7 @@ type Placed = {
  * zone de capture en coordonnées de la page. Rend une raison d'échec à la place si besoin.
  * `release` (toujours appelée) annule la révélation.
  */
-async function place(
+export async function place(
   ctx: StatesContext,
   { el, frame }: Target,
   margin: number,

@@ -6,7 +6,7 @@
  * Échap est écouté ici. Un item avec `items` ouvre un sous-menu, au survol ou au clavier.
  */
 
-import { Check, ChevronRight } from "lucide-react";
+import { Check, ChevronRight, Minus } from "lucide-react";
 import type { FC, KeyboardEvent as ReactKeyboardEvent, ReactNode, RefObject } from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -42,6 +42,8 @@ export interface ContextMenuItem {
   separator?: boolean;
   /** Check à droite (état sélectionné) */
   selected?: boolean;
+  /** Ligne à cocher : une case à droite, toujours visible. `mixed` : cochée en partie. */
+  checked?: boolean | "mixed";
   disabled?: boolean;
   /** Sous-menu (un seul niveau) : la ligne l'ouvre au lieu d'agir. */
   items?: ContextMenuItem[];
@@ -81,6 +83,21 @@ const SUBMENU_CLOSE_MS = 300;
 /** Sous-menu ouvert : sa ligne, et `focus` s'il a été ouvert au clavier (premier item focalisé). */
 type OpenSubmenu = { index: number; row: HTMLElement; focus: boolean };
 
+/** Même case que `Checkbox`, sans champ : la ligne entière est le bouton. */
+const CheckMark: FC<{ checked: boolean | "mixed" }> = ({ checked }) => {
+  const Mark = checked === "mixed" ? Minus : Check;
+  return (
+    <span
+      className={cn(
+        "ml-auto flex size-4 shrink-0 items-center justify-center rounded-[5px] border",
+        checked ? "border-brand bg-brand" : "border-white/14 bg-white/4",
+      )}
+    >
+      {checked && <Mark className="size-3 text-white" strokeWidth={3} aria-hidden />}
+    </span>
+  );
+};
+
 /** Contenu d'une ligne : icône, libellé, puis coche ou chevron. */
 const RowContent: FC<{ item: ContextMenuItem; toned: boolean }> = ({ item, toned }) => (
   <>
@@ -89,6 +106,7 @@ const RowContent: FC<{ item: ContextMenuItem; toned: boolean }> = ({ item, toned
       <span className="truncate">{item.label}</span>
     </span>
     {item.selected && <Check className="ml-auto h-3.5 w-3.5 shrink-0 text-brand-light" />}
+    {item.checked !== undefined && <CheckMark checked={item.checked} />}
     {item.items && <ChevronRight className="ml-auto h-3.5 w-3.5 shrink-0 text-fg-faint" />}
   </>
 );
@@ -108,7 +126,8 @@ const ActionRow: FC<{ item: ContextMenuItem; onDone: (viaKeyboard: boolean) => v
     variant="menu"
     size="auto"
     fullWidth
-    role="menuitem"
+    role={item.checked === undefined ? "menuitem" : "menuitemcheckbox"}
+    aria-checked={item.checked}
     aria-current={item.selected || undefined}
     disabled={item.disabled}
     {...menuItemActionProps(item, onDone)}
@@ -199,7 +218,12 @@ const Submenu: FC<{
 
 // Dernier clic gauche (capture) : sert à reconnaître le bouton qui vient d'ouvrir le menu.
 let lastClick: { target: Element; at: number } | null = null;
+// Dernière action au clavier ou à la souris : un clic droit laisse le focus, parfois visible, à
+// l'élément d'avant. Son `:focus-visible` seul ferait croire à une ouverture au clavier.
+let lastInputIsKey = false;
 if (typeof document !== "undefined") {
+  document.addEventListener("keydown", () => (lastInputIsKey = true), true);
+  document.addEventListener("pointerdown", () => (lastInputIsKey = false), true);
   document.addEventListener(
     "click",
     (event) => {
@@ -309,7 +333,8 @@ export default function ContextMenu({
     openerRef.current = openerButton();
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     previousFocusRef.current = previous;
-    const byKeyboard = previous !== document.body && previous?.matches(":focus-visible");
+    const byKeyboard =
+      lastInputIsKey && previous !== document.body && previous?.matches(":focus-visible");
     if (byKeyboard) focusMenuItem(menuRef.current, "first");
     else menuRef.current?.focus({ preventScroll: true });
   }, []);

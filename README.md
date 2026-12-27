@@ -153,7 +153,8 @@ checked like CLI flags. Stop sends Ctrl+C to the capture (its pages are kept, th
 is revoked), then kills it after 10 s. Ctrl+C on `ui`, or closing its terminal, stops the running
 capture first.
 
-The page talks to a small JSON API (`/api/launcher`, `/api/run`, `/api/refresh`, `/api/stop`). It answers
+The page talks to a small JSON API (`/api/launcher`, `/api/run`, `/api/refresh`,
+`/api/remove`, `/api/undo`, `/api/stop`). It answers
 only requests for `127.0.0.1:<port>` or `localhost:<port>`. A `POST` must be JSON, from the
 page itself (no other site can start a capture). Only `capture` and `refresh` can run, never a shell.
 
@@ -654,6 +655,7 @@ reports/screenshots/
     ├── summary.json
     ├── sources.json      the code of each page (paths and hashes)
     ├── _refresh/         images of the refreshed pages, one directory per refresh
+    ├── _undo/            JSON files before and after each action, to undo it
     ├── fr/
     │   ├── desktop/
     │   │   ├── index.png
@@ -709,6 +711,7 @@ type PageResult = {
   finalUrl?: string;
   mocks?: string[]; // mocked responses the page received before the capture
   warnings?: string[]; // "redirected to /login", "empty page", "JS error: …"
+  toggles?: boolean; // the page shows a checkbox, a radio button or a switch
   loading?: boolean; // a loader was still visible, or <main> was still empty
   ok: boolean;
   error?: string;
@@ -851,6 +854,8 @@ npx render-atlas --states --states-max 80 --states-time 300
   remove, revoke or sign out. Then Escape. The first item of the open menu is captured in hover,
   focus and pressed state, with the whole panel. If the page does not come back to its first
   state, it is reloaded.
+- **Checked:** only when you ask for it (see [Variants of one page](#variants-of-one-page)). `--states`
+  never changes a setting.
 - **Tooltips:** a real hover on elements with `aria-describedby`.
 - **Content shown by JS:** a real hover on each element (repeated and pointer elements first). If
   nothing appears, a real click, only on safe elements: no field, toggle (`aria-pressed`,
@@ -916,22 +921,36 @@ type StatesJson = {
     ms;
   }>;
 };
-// StateKey: rest, hover, focus, active, open, open-hover, open-focus, open-active, tooltip
+// StateKey: rest, hover, focus, active, checked, open, open-hover, open-focus, open-active, tooltip
 ```
 
 PNG files: `states/<locale>/<viewport>/<routeKey>/<file>-<state>.png`.
 
 ### Variants of one page
 
-With `render-atlas ui`, right click a capture, then **Variants**: Hover, Focus, Active, Open menus, Tooltips
-or All variants. The states of this page only (same locale, viewport and account) are captured and added to the
-report, also when it was made without `--states`. The same from the command line:
+With `render-atlas ui`, right click a capture, then **Variants**: Hover, Focus, Active, Checked, Open menus, Tooltips.
+A checked box says that the report shows these images for this page (same locale, viewport and account).
+
+- **Check** a variant: it is captured and added to the report, also when the report was made without
+  `--states`. Each image shows in the canvas as soon as it is taken.
+- **Uncheck** it: its images leave the report. They stay on the disk, and `Ctrl+Z` in the canvas brings them
+  back (see [Undo and redo](#undo-and-redo)). An element left with its rest image only leaves too.
+- **Capture all variants** and **Remove all variants** act on all of them at once.
+- In the menu of a section, a dash in the box says that only some of its pages have the variant.
+
+**Checked** takes the checkboxes, radio buttons and switches of the page after a real click, one per element
+type. A box already checked is shown unchecked. Then the page is put back as it was. Writes to the server stay
+blocked, so no real setting changes. The line shows only when the capture found one of these elements on the
+page (`toggles` in `summary.json`). In a report made before this version, use "Capture again" on the page first.
+
+A page with scenarios also has a checked **Scenarios** line: uncheck it to remove them. "Capture again" plays
+them again. To add variants from the command line:
 
 ```bash
 npx render-atlas refresh reports/screenshots/2026-12-05_2130 fr/desktop/pricing --variants hover,focus
 ```
 
-`--variants` takes `hover`, `focus`, `active`, `open` (menus and their first item), `tooltip`, or `all`.
+`--variants` takes `hover`, `focus`, `active`, `checked`, `open` (menus and their first item), `tooltip`, or `all`.
 
 - The image of the page and the rest state of these elements are captured again too. The other states of the
   page, its scenarios and the other pages stay as they are.
@@ -965,12 +984,14 @@ stays in place while pages are captured again.
 | Ctrl + wheel, pinch             | Zoom around the pointer                                  |
 | `+`, `-`                        | Zoom in, zoom out                                        |
 | `Shift+1`, `Shift+0`, `Shift+2` | Fit all, zoom to 100 %, fit the selection                |
-| Click                           | Select a capture                                         |
+| Click                           | Select a capture; click it again to clear the selection  |
 | Shift + click, Ctrl + click     | Add a capture to the selection, or remove it             |
 | Checkbox of a hovered capture   | The same, without the keyboard                           |
 | Shift + drag                    | Add every capture the frame touches                      |
 | Right click on a capture        | Open its menu (below)                                    |
-| Right click on a section        | Capture the whole section again (below)                  |
+| Right click on a section        | Open the menu of the whole section (below)               |
+| `Ctrl+Z`                        | Undo the last capture or removal                         |
+| `Ctrl+Y`, `Ctrl+Shift+Z`        | Redo it                                                  |
 | Double click                    | Fit the capture                                          |
 | `/`, Enter, Shift+Enter         | Search captures, next match, previous match              |
 | `Esc`                           | Close the menu, cancel the frame, or clear the selection |
@@ -981,12 +1002,26 @@ block per capture), **Copy paths** (one path per line), **Capture N pages again*
 `render-atlas ui`, each page once), **Fit** and **Clear selection**. The checkbox needs a capture at
 least 40 px wide on the screen: zoom in, or use Shift + click.
 
-The menu of a section opens on its background or its title, with `render-atlas ui`. **Capture section
-again** redoes every page of the route shown there: all locales, viewports and accounts. **Variants**
-adds interaction states to the same pages. With the "Outdated" filter on, the section has only its
+The menu of a section opens on its background or its title. **Copy context** copies one block per page.
+**Open in browser** is there when all its pages have the same address.
+With `render-atlas ui`, **Capture section again** redoes every page of the route shown there: all
+locales, viewports and accounts. **Variants** adds or removes interaction states of the same pages. With the "Outdated" filter on, the section has only its
 outdated pages.
 
-The capture menu has **Copy context**, **Copy image path**, **Open image** and, with `render-atlas ui`,
+### Undo and redo
+
+With `render-atlas ui`, `Ctrl+Z` undoes the last change of the report: pages captured again, variants added or
+removed, scenarios removed. `Ctrl+Y` redoes it. The two buttons in the zoom bar do the same, and their tooltip
+names the action. On a Mac, `Cmd` works too.
+
+- The last 20 actions of each report are kept, also after a reload. A new action clears the redo list.
+- Nothing is deleted from the disk: only the JSON files of the report change.
+- While this report is being captured, wait for the end, or stop the capture.
+
+### Capture menu
+
+The capture menu has **Copy context**, **Copy image path**, **Open image**, **Open in browser** (the page of
+your site, in a new tab) and, with `render-atlas ui`,
 **Capture again** (see [Outdated images](#outdated-images)) and **Variants**
 (see [Variants of one page](#variants-of-one-page)). Copy context writes
 the same text format as Render Picker (`[renderAtlas]`, then one `Key: value` line per known field),

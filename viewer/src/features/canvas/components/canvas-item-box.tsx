@@ -84,7 +84,7 @@ export const CanvasItemBox = memo<Props>(function CanvasItemBox({
       )}
       {badge && (
         <span className={`${styles.badge} ${badge === "icon" ? styles.corner : ""}`}>
-          <StaleBadge id={item.pageId} compact={badge === "icon"} />
+          <StaleBadge id={item.pageId} file={item.file} compact={badge === "icon"} />
         </span>
       )}
     </div>

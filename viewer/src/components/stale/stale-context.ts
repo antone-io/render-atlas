@@ -1,6 +1,8 @@
 import { createContext, useContext } from "react";
+import type { Removal } from "@core/report/shown";
 import type { VariantKey } from "@core/report/states-types";
 import type { StaleReport } from "@core/report/stale-types";
+import type { UndoAction } from "@core/report/undo";
 
 /** Images obsolètes du rapport affiché, et leur rafraîchissement. */
 export type Stale = {
@@ -19,6 +21,10 @@ export type Stale = {
   /** Refait ces pages, ou toutes celles qui sont obsolètes. `variants` : y ajoute ces états. */
   refresh: (ids?: string[], variants?: VariantKey[]) => void;
   stop: () => void;
+  /** Retire des variantes ou des scénarios du rapport. Leurs images restent sur le disque. */
+  remove: (removal: Removal) => void;
+  /** Annule ou refait la dernière action du rapport. Rend son nom ; null : aucune, ou échec. */
+  moveHistory: (action: UndoAction) => Promise<string | null>;
   clearError: () => void;
 };
 
@@ -35,6 +41,8 @@ export const NO_STALE: Stale = {
   error: null,
   refresh: () => undefined,
   stop: () => undefined,
+  remove: () => undefined,
+  moveHistory: () => Promise.resolve(null),
   clearError: () => undefined,
 };
 

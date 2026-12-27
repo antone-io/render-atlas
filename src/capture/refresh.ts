@@ -1,18 +1,20 @@
-import { existsSync, readFileSync, rmdirSync } from "node:fs";
+import { existsSync, readFileSync, rmdirSync, rmSync, utimesSync } from "node:fs";
 import path from "node:path";
 
 import type { ResolvedConfig } from "../config/load-config.js";
 import { recoverReport, writeJson } from "../report/read-report.js";
 import type { ScenariosReport } from "../report/scenarios-types.js";
 import { pageId, type PageSources, type SourcesJson } from "../report/sources-types.js";
-import type {
-  StatesItem,
-  StatesJson,
-  StatesPage,
-  StateShot,
-  VariantKey,
+import {
+  VARIANT_KEYS,
+  type StatesItem,
+  type StatesJson,
+  type StatesPage,
+  type StateShot,
+  type VariantKey,
 } from "../report/states-types.js";
 import type { PageResult, Summary } from "../report/types.js";
+import { beginStep, cancelStep, type UndoStep } from "../report/undo.js";
 import { writeReportPages } from "../report/write-pages.js";
 import { fromSourcesJson, toSourcesJson } from "../sources/fingerprint.js";
 import { readSources, SOURCES_FILE, stalePages } from "../sources/stale.js";
@@ -97,7 +99,11 @@ const isShown = (shot: StateShot | undefined) => Boolean(shot?.file || shot?.sam
  * États demandés (`--variants`) → rapport : ajoutés à ceux de leur page. Les autres états de la page
  * et les éléments des autres pages ne changent pas.
  */
-function addVariants(old: StatesJson | null, next: StatesJson, redone: Set<string>): StatesJson {
+function addVariants(
+  old: StatesJson | null,
+  next: StatesJson,
+  redone: ReadonlySet<string>,
+): StatesJson {
   const items = new Map((old?.items ?? []).map((item) => [pageItemId(item), item]));
   for (const item of next.items) {
     if (!redone.has(pageOf(item))) continue;
@@ -156,13 +162,70 @@ const movedItem = (item: StatesItem, moved: (file: string) => string): StatesIte
   ),
 });
 
+/** La galerie relit le rapport quand `summary.json` change : dit que ses états ont changé. */
+function touchReport(target: string): void {
+  const now = new Date();
+  utimesSync(path.join(target, "summary.json"), now, now);
+}
+
+/** Image à montrer avant la fin de sa page : un élément encore au repos peut finir sans variante. */
+const isReady = (item: StatesItem, variants: boolean) =>
+  Object.entries(item.states).some(
+    ([key, shot]) => isShown(shot) && (key !== "rest" || !variants || Boolean(item.shownBy)),
+  );
+
+/**
+ * Met dans le rapport les états déjà pris des pages en cours (`waiting`) : chaque élément se voit
+ * dès sa capture. La fin de la page (`mergeRefresh`) remet les mêmes, puis tout le reste.
+ * Rend false si rien n'a changé.
+ */
+export function mergeStates(
+  target: string,
+  from: string,
+  live: StatesJson,
+  waiting: ReadonlySet<string>,
+  variants = false,
+): boolean {
+  const moved = (file: string) => path.join(path.relative(target, from), file);
+  const items = live.items
+    .filter((item) => waiting.has(pageOf(item)) && isReady(item, variants))
+    .map((item) => movedItem(item, moved));
+  if (!items.length) return false;
+  const file = path.join(target, "states.json");
+  const old = readJson<StatesJson>(file);
+  const next = addVariants(old, { items, pages: [] }, waiting);
+  if (JSON.stringify(next) === JSON.stringify(old)) return false;
+  writeJson(file, next);
+  touchReport(target);
+  return true;
+}
+
+/** Page finalement refusée : ses états d'avant reviennent, comme son image. */
+export function restoreStates(
+  target: string,
+  before: StatesJson | null,
+  ids: ReadonlySet<string>,
+): void {
+  const file = path.join(target, "states.json");
+  const now = readJson<StatesJson>(file);
+  if (!now || !ids.size) return;
+  const items = [
+    ...now.items.filter((item) => !ids.has(pageOf(item))),
+    ...(before?.items ?? []).filter((item) => ids.has(pageOf(item))),
+  ];
+  if (before || items.length) writeJson(file, { ...now, items });
+  else rmSync(file);
+  touchReport(target);
+}
+
 /**
  * Met les pages refaites dans le rapport. Leurs images restent dans `_refresh/<date>/` et les
  * anciennes ne bougent pas : seules les données changent de fichier. Un nouveau chemin évite aussi
  * au navigateur de montrer l'ancienne image, déjà chargée.
  * `done` : pages déjà mises, laissées telles quelles. `live` : données d'une capture en cours, dont
  * les fichiers ne sont pas encore écrits. `variants` : états ajoutés à ceux de la page, qui garde
- * aussi ses scénarios.
+ * aussi ses scénarios. `before` : états d'avant le rafraîchissement, si `mergeStates` a déjà ajouté
+ * les nouveaux.
  */
 export function mergeRefresh(
   target: string,
@@ -170,6 +233,7 @@ export function mergeRefresh(
   done: ReadonlySet<string> = new Set(),
   live?: Record<string, unknown>,
   variants = false,
+  before?: StatesJson | null,
 ): RefreshResult {
   const nextJson = <T>(name: string) =>
     live ? ((live[name] ?? null) as T | null) : readJson<T>(path.join(from, name));
@@ -183,17 +247,17 @@ export function mergeRefresh(
     next.results.flatMap((r) => (done.has(pageId(r)) ? [] : [[pageId(r), r] as const])),
   );
   const redone = new Set<string>();
-  summary.results = summary.results.map((before) => {
-    const id = pageId(before);
+  summary.results = summary.results.map((known) => {
+    const id = pageId(known);
     const r = fresh.get(id);
-    if (!r) return before;
-    const reason = refusal(r, before) ?? (variants ? missingStates(r) : null);
+    if (!r) return known;
+    const reason = refusal(r, known) ?? (variants ? missingStates(r) : null);
     if (reason) {
       kept.push({ id, reason });
-      return before;
+      return known;
     }
     redone.add(id);
-    const { scenarios } = before;
+    const { scenarios } = known;
     return {
       ...r,
       file: moved(r.file!),
@@ -258,15 +322,17 @@ export function mergeRefresh(
     const pages = read(oldSources);
     const recent = read(newSources);
     // Variante ajoutée : les autres états et les scénarios de la page montrent encore l'ancien code.
-    const older = new Set(variants ? (oldStates?.items ?? []).map(pageOf) : []);
+    const older = new Set(
+      variants ? ((before === undefined ? oldStates : before)?.items ?? []).map(pageOf) : [],
+    );
     if (variants) for (const r of summary.results) if (r.scenarios) older.add(pageId(r));
     for (const id of redone) {
       const own = recent.get(id);
-      const before = older.has(id) ? pages.get(id) : undefined;
-      if (own && before) {
-        const names = new Set(before.files.map(([file]) => file));
+      const past = older.has(id) ? pages.get(id) : undefined;
+      if (own && past) {
+        const names = new Set(past.files.map(([file]) => file));
         const added = own.files.filter(([file]) => !names.has(file));
-        pages.set(id, { ...before, files: [...before.files, ...added] });
+        pages.set(id, { ...past, files: [...past.files, ...added] });
       } else if (own) pages.set(id, own);
       else pages.delete(id);
     }
@@ -280,6 +346,17 @@ export function mergeRefresh(
   // En dernier : la galerie relit le rapport quand ce fichier change.
   writeJson(path.join(target, "summary.json"), summary);
   return { refreshed: [...redone], kept };
+}
+
+/** Nom de l'action dans la galerie (annuler, refaire) : « Variants (hover) · 3 pages ». */
+export function stepLabel(pages: number, variants?: VariantKey[]): string {
+  const all = variants?.length === VARIANT_KEYS.length;
+  const what = !variants
+    ? "Capture again"
+    : all
+      ? "All variants"
+      : `Variants (${variants.join(", ")})`;
+  return `${what} · ${pages} ${pages === 1 ? "page" : "pages"}`;
 }
 
 /**
@@ -302,7 +379,8 @@ export async function checkSite(baseUrl: string): Promise<void> {
 /**
  * Refait des pages dans un rapport existant, avec ses réglages (densité, états, scénarios).
  * Sans `pages` : toutes celles dont le code a changé. Chaque page entre dans le rapport dès qu'elle
- * est finie. Un arrêt garde les pages déjà refaites.
+ * est finie, et chacun de ses états dès sa capture. Un arrêt garde les pages déjà refaites, et les
+ * états déjà pris de la page en cours.
  * `variants` : seulement ces états, même sans `--states` au départ. L'image de la page est refaite
  * aussi : ses états et elle montrent le même code.
  */
@@ -353,8 +431,15 @@ export async function refreshReport(input: {
   };
   const redone = new Set(jobs.map((job) => pageId(job)));
   const merged = new Set<string>();
+  const before = readJson<StatesJson>(path.join(target, "states.json"));
+  let streamed = false;
+  // Rapport d'avant, gardé juste avant le premier changement : un site ou une session en échec ne
+  // laisse pas d'action à annuler.
+  let step: UndoStep | null = null;
+  const keepBefore = () => (step ??= beginStep(target, stepLabel(jobs.length, variants)));
   const merge = (from: string, live?: Record<string, unknown>) => {
-    const result = mergeRefresh(target, from, merged, live, Boolean(variants));
+    keepBefore();
+    const result = mergeRefresh(target, from, merged, live, Boolean(variants), before);
     for (const id of result.refreshed) {
       merged.add(id);
       // Lu par le lanceur (`UPDATED_LINE`) : la galerie retire l'attente de cette image.
@@ -371,6 +456,12 @@ export async function refreshReport(input: {
     states:
       states && !variants ? otherStates(readJson(path.join(target, "states.json")), redone) : [],
     onPages: (from, live) => void merge(from, live),
+    onStates: (from, live) => {
+      const waiting = new Set([...redone].filter((id) => !merged.has(id)));
+      if (!live.items.some((item) => waiting.has(pageOf(item)))) return;
+      keepBefore();
+      if (mergeStates(target, from, live, waiting, Boolean(variants))) streamed = true;
+    },
   };
   const work = async (): Promise<RefreshResult> => {
     const { outDir } = await runCapture(
@@ -388,6 +479,9 @@ export async function refreshReport(input: {
       selection,
     );
     const last = merge(outDir);
+    if (streamed) restoreStates(target, before, new Set(last.kept.map(({ id }) => id)));
+    if (step && !merged.size && (!streamed || last.kept.length === redone.size))
+      cancelStep(target, step);
     try {
       // Arrêt avant la première page : dossier vide, retiré.
       rmdirSync(outDir);

@@ -17,6 +17,13 @@ export function waitingPages(refresh: RefreshStatus | null): Set<string> {
   return new Set(refresh?.pages.filter((id) => !updated.has(id)));
 }
 
+/** Image déjà refaite par ce rafraîchissement, même si sa page est encore en cours. */
+export function isFresh(refresh: RefreshStatus | null | undefined, file: string | null): boolean {
+  return Boolean(
+    refresh?.dir && refresh.state === "running" && file?.startsWith(`${refresh.dir}/`),
+  );
+}
+
 /** Fichiers nommés dans une bulle : au-delà, « and N more ». */
 const NAMED = 3;
 

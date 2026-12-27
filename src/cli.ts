@@ -23,7 +23,7 @@ Usage
                                        capture again, in the same report, the pages whose code
                                        changed (or these pages: fr/desktop/projects/_slug_)
                                        --variants <list>|all: add these states to the pages
-                                       (hover, focus, active, open, tooltip)
+                                       (hover, focus, active, checked, open, tooltip)
   render-atlas ui                      launcher page: pick options, run a capture, open its gallery
 
 Every capture is kept in its own directory: the gallery opens any of them. Ctrl+C during a

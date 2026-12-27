@@ -1,4 +1,4 @@
-import type { FC } from "react";
+import type { FC, ReactNode } from "react";
 import { Maximize, Minus, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
@@ -12,12 +12,14 @@ type Props = {
   onZoomOut: () => void;
   onReset: () => void;
   onFit: () => void;
+  /** Boutons ajoutés avant les raccourcis (annuler, refaire). */
+  children?: ReactNode;
 };
 
 const Divider: FC = () => <span className="mx-1 h-4 w-px bg-divider" aria-hidden />;
 
 /** Barre de zoom en bas à gauche du canevas. */
-export const ZoomBar: FC<Props> = ({ zoom, onZoomIn, onZoomOut, onReset, onFit }) => (
+export const ZoomBar: FC<Props> = ({ zoom, onZoomIn, onZoomOut, onReset, onFit, children }) => (
   <div
     className={cn(
       FLOATING_PANEL_CLASS,
@@ -46,6 +48,7 @@ export const ZoomBar: FC<Props> = ({ zoom, onZoomIn, onZoomOut, onReset, onFit }
       Fit all
     </Button>
     <Divider />
+    {children}
     <ShortcutsPopover />
   </div>
 );

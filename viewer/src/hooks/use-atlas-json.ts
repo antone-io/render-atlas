@@ -89,6 +89,11 @@ export function useAtlasJson<T>(file: string): AtlasJsonState<T> {
         signal: controller.signal,
       })
         .then(async (res) => {
+          // Dernière variante retirée, ou ajout annulé : le rapport n'a plus ce fichier.
+          if (res.status === 404 && file !== "summary.json") {
+            last = "";
+            return setState({ status: "missing" });
+          }
           const text = res.ok ? await res.text() : last;
           if (!text || text === last) return;
           last = text;

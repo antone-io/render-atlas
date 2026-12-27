@@ -8,7 +8,7 @@ import type { ResolvedConfig } from "../config/load-config.js";
 import { matchesRoutePattern, screenshotFor } from "../config/screenshot.js";
 import type { Persona, SampleData, Session } from "../config/types.js";
 import { pageId, type PageSources } from "../report/sources-types.js";
-import type { StatesItem } from "../report/states-types.js";
+import type { StatesItem, StatesJson } from "../report/states-types.js";
 import type { PageResult, SkippedRoute, Summary } from "../report/types.js";
 import {
   createFingerprint,
@@ -27,7 +27,7 @@ import type { CaptureOptions } from "./options.js";
 import { mockLayer, type PageMocks } from "./mocks/install.js";
 import { capturePage, type PageSettings } from "./page.js";
 import { captureScenarios, peekScenarios, writeScenariosJson } from "./scenarios.js";
-import { captureStates, writeStatesJson } from "./states.js";
+import { captureStates, hasToggles, writeStatesJson } from "./states.js";
 import { peekStates, seedStates } from "./states/store.js";
 
 export type Logger = (line: string) => void;
@@ -46,6 +46,8 @@ export type Selection = {
    * la fin. Une page à reprendre n'y est pas encore.
    */
   onPages?: (outDir: string, data: LiveData) => void;
+  /** États pris depuis le début, une fois par seconde, pages en cours comprises. */
+  onStates?: (outDir: string, states: StatesJson) => void;
 };
 
 /** Page de la liste où cette page a été redirigée (`/settings` → `/settings/general`). */
@@ -125,6 +127,7 @@ async function runJobs(input: {
     ignoreLoaders: config.demoLoaders.some((prefix) => job.route.startsWith(prefix)),
     scale: options.scale,
     screenshot: screenshotFor(job.route, config),
+    hasToggles: (page) => hasToggles(page, config),
     afterCapture:
       options.states || options.scenarios
         ? async (page, job, reload) => {
@@ -515,17 +518,22 @@ export async function runCapture(
         log(`[render-atlas] ✗ live gallery not written: ${firstLine(error)}`);
       }
     }
-    if (selection?.onPages && !stopped) {
+    if (selection && !stopped) {
       let given = 0;
-      liveTimer = setInterval(() => {
+      const givePages = () => {
         const ready = [...done.values()].filter((r) => !needsRetry(r)).length;
         if (ready === given) return;
         given = ready;
+        selection.onPages?.(outDir, {
+          ...liveData((r) => !needsRetry(r)),
+          [SOURCES_FILE]: sourcesJson(),
+        });
+      };
+      liveTimer = setInterval(() => {
         try {
-          selection.onPages!(outDir, {
-            ...liveData((r) => !needsRetry(r)),
-            [SOURCES_FILE]: sourcesJson(),
-          });
+          givePages();
+          // Après les pages finies : il ne reste que les états de celles en cours.
+          if (options.states) selection.onStates?.(outDir, peekStates(outDir));
         } catch (error) {
           // Le rapport reçoit de toute façon ces pages à la fin.
           log(`[render-atlas] ⚠ pages not updated yet: ${firstLine(error)}`);

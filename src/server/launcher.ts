@@ -8,9 +8,18 @@ import { captureOptions, readFlags } from "../capture/options.js";
 import type { ResolvedConfig } from "../config/load-config.js";
 import { pageId } from "../report/sources-types.js";
 import { VARIANT_KEYS, type VariantKey } from "../report/states-types.js";
-import type { RefreshRequest, RefreshStatus } from "../report/stale-types.js";
+import type {
+  RefreshRequest,
+  RefreshStatus,
+  RemoveRequest,
+  UndoRequest,
+  UndoResult,
+} from "../report/stale-types.js";
 import type { Summary } from "../report/types.js";
 import { readLiveJson } from "../report/read-report.js";
+import { removeShown } from "../report/shown.js";
+import { moveStep } from "../report/undo.js";
+import { writeReportPages } from "../report/write-pages.js";
 import { stalePages } from "../sources/stale.js";
 import { checkApiRequest, HttpError, sendJson } from "./http.js";
 import type { LauncherInfo, RunRequest, RunStatus } from "./launcher-types.js";
@@ -94,16 +103,20 @@ export function runRequestToFlags(body: unknown): string[] {
   return flags;
 }
 
-/** États demandés par la page : seuls les mots connus arrivent à la commande. */
-function variantFlags(variants: unknown): string[] {
-  if (variants === undefined) return [];
+function checkVariants(variants: unknown): asserts variants is VariantKey[] | undefined {
+  if (variants === undefined) return;
   if (
     !Array.isArray(variants) ||
     !variants.length ||
     !variants.every((key) => VARIANT_KEYS.includes(key as VariantKey))
   )
     throw new HttpError(400, `variants: ${VARIANT_KEYS.join(", ")}`);
-  return ["--variants", [...new Set(variants)].join(",")];
+}
+
+/** États demandés par la page : seuls les mots connus arrivent à la commande. */
+function variantFlags(variants: unknown): string[] {
+  checkVariants(variants);
+  return variants ? ["--variants", [...new Set(variants)].join(",")] : [];
 }
 
 /** Commande à copier : valeurs entre apostrophes dès qu'elles ont un caractère du shell. */
@@ -284,6 +297,55 @@ export function createLauncher(input: {
     });
   }
 
+  /** Rapport à changer sans capture. Le dossier est cherché sur le disque. */
+  function reportToChange(report: unknown): string {
+    const dir =
+      typeof report === "string" ? findReport(config.outDir, encodeURIComponent(report)) : null;
+    if (!dir) throw new HttpError(400, "report: unknown report");
+    // Une capture dans un autre rapport ne gêne pas.
+    if (run?.state === "running" && run.refresh?.report === path.basename(dir))
+      throw new HttpError(
+        409,
+        "A capture is still updating this report: wait for its end, or stop it",
+      );
+    return dir;
+  }
+
+  /** Les pages file:// du rapport ont leur propre copie des données. */
+  function changed(dir: string, label: string | null): UndoResult {
+    if (label)
+      try {
+        writeReportPages(dir, path.join(path.dirname(cliPath), "viewer"));
+      } catch (error) {
+        input.onLine?.(`[render-atlas] ✗ file:// pages not updated: ${(error as Error).message}`);
+      }
+    return { label };
+  }
+
+  /** Annule ou refait la dernière action d'un rapport. */
+  function undo(body: unknown): UndoResult {
+    const { report, action } = (body ?? {}) as Partial<UndoRequest>;
+    if (action !== "undo" && action !== "redo") throw new HttpError(400, "action: undo or redo");
+    const dir = reportToChange(report);
+    return changed(dir, moveStep(dir, action)?.label ?? null);
+  }
+
+  /** Retire du rapport des variantes ou des scénarios de ces pages. */
+  function remove(body: unknown): UndoResult {
+    const { report, pages, variants, scenarios } = (body ?? {}) as Partial<RemoveRequest>;
+    let ids: string[];
+    try {
+      ids = stringList(pages, "pages");
+    } catch (error) {
+      throw new HttpError(400, (error as Error).message);
+    }
+    checkVariants(variants);
+    if (!variants && scenarios !== true)
+      throw new HttpError(400, "Nothing to remove: variants or scenarios expected");
+    const dir = reportToChange(report);
+    return changed(dir, removeShown(dir, { pages: ids, variants, scenarios: scenarios === true }));
+  }
+
   function launch(what: {
     command: string;
     args: string[];
@@ -314,6 +376,12 @@ export function createLauncher(input: {
         const { refresh } = current;
         const updated = UPDATED_LINE.exec(line)?.[1];
         if (updated) refresh.updated = [...(refresh.updated ?? []), updated];
+        const images = LIVE_LINE.exec(line)?.[1];
+        if (images && current.reportDir)
+          refresh.dir = path
+            .relative(path.resolve(cwd, current.reportDir), path.resolve(cwd, images.trim()))
+            .split(path.sep)
+            .join("/");
         if (PAGE_LINE.test(line)) refresh.done = Math.min(refresh.done + 1, refresh.pages.length);
         refresh.error ??= ERROR_LINE.exec(line)?.[1];
         return;
@@ -391,6 +459,8 @@ export function createLauncher(input: {
     }
     if (key === "POST /api/run") return sendJson(res, 200, start(await readBody(req)));
     if (key === "POST /api/refresh") return sendJson(res, 200, startRefresh(await readBody(req)));
+    if (key === "POST /api/undo") return sendJson(res, 200, undo(await readBody(req)));
+    if (key === "POST /api/remove") return sendJson(res, 200, remove(await readBody(req)));
     if (key === "POST /api/stop") {
       await readBody(req);
       if (!run) throw new HttpError(404, "No run yet");

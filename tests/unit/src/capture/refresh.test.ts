@@ -1,9 +1,17 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync, utimesSync } from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { checkSite, mergeRefresh, refreshJobs } from "../../../../src/capture/refresh.js";
+import {
+  checkSite,
+  mergeRefresh,
+  mergeStates,
+  refreshJobs,
+  restoreStates,
+  stepLabel,
+} from "../../../../src/capture/refresh.js";
+import type { StatesJson } from "../../../../src/report/states-types.js";
 import type { PageResult, Summary } from "../../../../src/report/types.js";
 import { makeConfig, makeTempDir, writeFile } from "../../helpers.js";
 
@@ -283,6 +291,75 @@ describe("mergeRefresh", () => {
       expect(data.pages).toEqual([{ ...bilan, captured: 3, truncated: true }]);
     });
 
+    describe("while their page is still being captured", () => {
+      const live = (...items: object[]) => ({ items, pages: [] }) as unknown as StatesJson;
+      const waiting = new Set(["en/desktop/a"]);
+      const add = (states: StatesJson, only = true) =>
+        mergeStates(tmp.dir, from(), states, waiting, only);
+      const rest = shot("r.png");
+      const older = item("own", "a", { rest: shot("old-r.png"), focus: shot("old-f.png") });
+      const other = item("k", "b", { rest: shot("b.png") });
+
+      it("shows each element as soon as it has one of the chosen states", () => {
+        json(tmp.dir, "states.json", live(other, older));
+        const summary = path.join(tmp.dir, "summary.json");
+        utimesSync(summary, 1, 1);
+        // Encore au repos, ou d'une page qui n'est pas en cours : rien à montrer.
+        expect(add(live(item("own", "a", { rest }), item("z", "b", { hover: rest })))).toBe(false);
+        expect(statSync(summary).mtimeMs).toBe(1000);
+
+        const states = live(item("own", "a", { rest, hover: shot("h.png") }));
+        expect(add(states)).toBe(true);
+        expect(read("states.json").items).toEqual([
+          other,
+          item("own", "a", {
+            rest: shot("_refresh/one/r.png"),
+            focus: shot("old-f.png"),
+            hover: shot("_refresh/one/h.png"),
+          }),
+        ]);
+        // La galerie relit le rapport quand ce fichier change.
+        expect(statSync(summary).mtimeMs).toBeGreaterThan(1000);
+        expect(add(states)).toBe(false);
+      });
+
+      it("shows an element at rest when all the states are captured again", () => {
+        expect(add(live(item("own", "a", { rest })), false)).toBe(true);
+        expect(read("states.json").items).toHaveLength(1);
+      });
+
+      it("ends with the same report as a page added at once", () => {
+        json(tmp.dir, "states.json", live(other, older));
+        const before = read("states.json");
+        const done = live(item("own", "a", { rest, hover: shot("h.png") }));
+        json(from(), "summary.json", summaryOf([page("a", { states: note })]));
+        json(from(), "states.json", done);
+        merge();
+        const expected = read("states.json");
+        json(tmp.dir, "states.json", before);
+        add(done);
+        mergeRefresh(tmp.dir, from(), new Set(), undefined, true, before);
+        expect(read("states.json")).toEqual(expected);
+      });
+
+      it("takes them back when the page is refused at the end", () => {
+        const before = live(other, older);
+        json(tmp.dir, "states.json", before);
+        add(live(item("own", "a", { hover: rest }), item("new", "a", { hover: rest })));
+        expect(read("states.json").items).toHaveLength(3);
+        restoreStates(tmp.dir, before, new Set());
+        expect(read("states.json").items).toHaveLength(3);
+        restoreStates(tmp.dir, before, waiting);
+        expect(read("states.json").items).toEqual([other, older]);
+      });
+
+      it("removes states.json when the report had none", () => {
+        add(live(item("new", "a", { hover: rest })));
+        restoreStates(tmp.dir, null, waiting);
+        expect(existsSync(path.join(tmp.dir, "states.json"))).toBe(false);
+      });
+    });
+
     it("leaves the page as it was when its states could not be captured", () => {
       json(from(), "summary.json", summaryOf([page("a", { states: { error: "crashed" } })]));
       expect(merge()).toEqual({
@@ -332,6 +409,16 @@ describe("mergeRefresh", () => {
   it("changes nothing when the refresh wrote no summary", () => {
     expect(mergeRefresh(tmp.dir, from())).toEqual({ refreshed: [], kept: [] });
     expect(existsSync(path.join(tmp.dir, "sources.json"))).toBe(false);
+  });
+});
+
+describe("stepLabel", () => {
+  it("names the action to undo", () => {
+    expect(stepLabel(1)).toBe("Capture again · 1 page");
+    expect(stepLabel(3, ["hover", "focus"])).toBe("Variants (hover, focus) · 3 pages");
+    expect(stepLabel(2, ["hover", "focus", "active", "checked", "open", "tooltip"])).toBe(
+      "All variants · 2 pages",
+    );
   });
 });
 

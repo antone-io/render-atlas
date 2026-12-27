@@ -32,6 +32,8 @@ export type Collected = {
    * ni onglet, ni lien vers une page, ni submit, ni libellé destructif, ni désactivé.
    */
   probeClick?: boolean;
+  /** Case, radio ou interrupteur actif : un clic le coche (variante `checked`). */
+  checkable?: boolean;
   /**
    * Déclencheur d'un type déjà vu, au texte différent : pas d'états forcés, seulement ouvert (clic)
    * pour capturer ce qu'il montre (menu, modale), si ce contenu est nouveau.
@@ -49,6 +51,8 @@ export type CollectArgs = {
   dangerSource: string;
   ignore: string[];
   componentAttribute: string;
+  /** Exemplaire pas encore coché préféré : la variante `checked` le montre coché. */
+  preferUnchecked?: boolean;
 };
 
 /**
@@ -62,6 +66,7 @@ export function collectElements({
   dangerSource,
   ignore,
   componentAttribute,
+  preferUnchecked,
 }: CollectArgs): Collected[] {
   const danger = new RegExp(dangerSource, "i");
   const SELECTOR = [
@@ -377,7 +382,8 @@ export function collectElements({
     candidates.push({ el, rank: reveal ? 2 : scroll ? 1 : 0, scroll, reveal, proxy: null });
   }
   // Exemplaire capturé : visible d'abord, puis à faire défiler, puis révélé au survol.
-  candidates.sort((a, b) => a.rank - b.rank);
+  const ticked = ({ el }: Candidate) => Number(toggle(el) && (el as HTMLInputElement).checked);
+  candidates.sort((a, b) => a.rank - b.rank || (preferUnchecked ? ticked(a) - ticked(b) : 0));
 
   const seen = new Map<string, number>();
   // Textes déjà retenus par type (premier exemplaire et variantes), en minuscules.
@@ -438,6 +444,10 @@ export function collectElements({
       !(tag === "a" && href && !href.startsWith("#")) &&
       !((el as HTMLButtonElement).type === "submit" && (el as HTMLButtonElement).form) &&
       !danger.test(`${text} ${el.getAttribute("aria-label") ?? ""}`);
+    const checkable =
+      (toggle(el) || ["checkbox", "switch", "radio"].includes(role)) &&
+      !disabled &&
+      !danger.test(`${text} ${el.getAttribute("aria-label") ?? ""}`);
     // Type déjà vu : gardé seulement comme déclencheur au texte nouveau (« Nouveau lien » après
     // « Ajouter un breakpoint »), pour ouvrir ce qu'il montre.
     const said = texts.get(key) ?? new Set<string>();
@@ -475,6 +485,7 @@ export function collectElements({
     if (el.getRootNode() !== document) item.shadow = true;
     if (clickable) item.clickable = true;
     if (probeClick) item.probeClick = true;
+    if (checkable) item.checkable = true;
     if (count > 1) item.variant = true;
     if (proxy) {
       proxy.setAttribute(PROXY, id);

@@ -191,6 +191,7 @@ export const STATES: [string, string][] = [
   ["hover", "Hover"],
   ["focus", "Focus"],
   ["active", "Active"],
+  ["checked", "Checked"],
   ["open", "Open"],
   ["open-hover", "Item hover"],
   ["open-focus", "Item focus"],

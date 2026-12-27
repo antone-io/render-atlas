@@ -4,6 +4,7 @@ import {
   captureKind,
   CONTEXT_PREFIX,
   formatCaptureContext,
+  formatCaptureContexts,
   imagePath,
   pageContext,
   pageStatus,
@@ -23,6 +24,16 @@ const page: CaptureContext = {
   status: "ok (HTTP 200)",
   warnings: [],
 };
+
+describe("formatCaptureContexts", () => {
+  it("separates the captures of a section with an empty line, each one once", () => {
+    const other = { ...page, locale: "en" };
+    expect(formatCaptureContexts([page, other, page])).toBe(
+      `${formatCaptureContext(page)}\n\n${formatCaptureContext(other)}`,
+    );
+    expect(formatCaptureContexts([])).toBe("");
+  });
+});
 
 describe("formatCaptureContext", () => {
   it("writes the Render Picker format: prefix, then one Key: value line per field", () => {

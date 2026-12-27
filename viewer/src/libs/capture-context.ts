@@ -91,6 +91,14 @@ export function formatCaptureContext(ctx: CaptureContext, reportDir: string | nu
   ].join("\n");
 }
 
+/** Plusieurs captures : un bloc par capture, séparés par une ligne vide, sans doublon. */
+export function formatCaptureContexts(
+  contexts: readonly CaptureContext[],
+  reportDir: string | null = null,
+): string {
+  return [...new Set(contexts.map((ctx) => formatCaptureContext(ctx, reportDir)))].join("\n\n");
+}
+
 // Constructeurs partagés : le canevas et les vues Pages, States, Scenarios copient le même texte.
 
 /** Page du rapport (`summary.json`), forme minimale. */
