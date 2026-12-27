@@ -530,7 +530,12 @@ async function subMenu(
 }
 
 /** Clic qui a quitté la page ou rechargé le frame de l'élément. */
-export const navigated = (page: Page, pageUrl: string, { frame }: Target, frameUrl?: string) =>
+export const navigated = (
+  page: Page,
+  pageUrl: string,
+  { frame }: Pick<Target, "frame">,
+  frameUrl?: string,
+) =>
   page.url().split("#")[0] !== pageUrl.split("#")[0] ||
   frame.isDetached() ||
   (frameUrl !== undefined && frame.url().split("#")[0] !== frameUrl.split("#")[0]);

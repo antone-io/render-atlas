@@ -18,8 +18,8 @@ export function shownMark(
 }
 
 /**
- * Pages où cette variante a un sens. « Checked » : celles où une case a été vue à la capture, ou qui
- * en montrent déjà une cochée. Les autres variantes : toutes.
+ * Pages où cette variante a un sens. « Checked » : toutes, sauf celles où la capture n'a vu aucune
+ * case. Un rapport ancien ne le dit pas : la ligne reste. Les autres variantes : toutes les pages.
  */
 export function pagesFor(
   shown: Shown | undefined,
@@ -27,7 +27,7 @@ export function pagesFor(
   key: VariantKey,
 ): string[] {
   if (key !== "checked") return [...pages];
-  return pages.filter((id) => shown?.toggles?.includes(id) || shown?.variants[id]?.includes(key));
+  return pages.filter((id) => !shown?.noToggles?.includes(id) || shown.variants[id]?.includes(key));
 }
 
 /** « Hover (2 of 3 pages) » : une section où seules quelques pages ont ces images. */

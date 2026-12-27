@@ -509,4 +509,101 @@ describe("captureStates (real browser)", () => {
       await browser.close();
     }
   }, 60_000);
+
+  it("finds the button that shows hidden toggles, checks them, and puts the page back", async (ctx) => {
+    const browser = await chromium.launch().catch(() => null);
+    if (!browser) return ctx.skip();
+    const temp = makeTempDir();
+    cleanup = temp.cleanup;
+    try {
+      const page = await browser.newPage({ viewport: { width: 900, height: 600 } });
+      const html = (mode: string) => `<style>
+          .off { opacity: 0; pointer-events: none }
+          .pick { transition: opacity .2s }
+          [role=checkbox] { display: inline-block; width: 16px; height: 16px; background: #ccc }
+          [role=checkbox][aria-checked=true] { background: #60f }
+        </style>
+        <button id="delete">Delete selected</button>
+        <button id="other">Other view</button>
+        <button id="mode">${mode}</button>
+        <p>Card <span class="pick off" aria-hidden="true"><span role="checkbox" aria-checked="false" tabindex="0" aria-label="Card one"></span></span></p>
+        <script>
+          // Gardé d'un chargement à l'autre, hors du stockage que la capture remet.
+          document.onclick = (e) => {
+            window.name = JSON.stringify([...JSON.parse(window.name || "[]"), e.target.id || "box"]);
+          };
+          const pick = document.querySelector(".pick");
+          const box = document.querySelector("[role=checkbox]");
+          let on = localStorage.mode === "1";
+          const draw = () => {
+            pick.classList.toggle("off", !on);
+            pick.setAttribute("aria-hidden", String(!on));
+          };
+          draw();
+          document.querySelector("#mode").onclick = () => {
+            if (!${JSON.stringify(mode)}.startsWith("Pick")) return;
+            on = !on;
+            localStorage.mode = on ? "1" : "0";
+            draw();
+          };
+          document.querySelector("#other").onclick = () => document.body.append("changed");
+          box.onclick = () => {
+            box.setAttribute("aria-checked", String(box.getAttribute("aria-checked") !== "true"));
+            fetch("/save", { method: "POST" }).catch(() => {});
+          };
+        </script>`;
+      let mode = "Pick cards";
+      const posts: string[] = [];
+      await page.route("http://app.localhost/**", (route) => {
+        if (route.request().method() === "POST") posts.push(route.request().url());
+        return route.fulfill({ contentType: "text/html", body: html(mode) });
+      });
+      const load = async () => void (await page.goto("http://app.localhost/board"));
+      const lines: string[] = [];
+      const checked = async () => {
+        await load();
+        lines.length = 0;
+        await captureStates(page, job("board"), temp.dir, {
+          max: 50,
+          timeoutMs: 60_000,
+          only: ["checked"],
+          reload: load,
+          ignore: [],
+          componentAttribute: "data-component",
+          progress: (line) => lines.push(line),
+        });
+        return writeStatesJson(temp.dir).items;
+      };
+      const clicked = () => page.evaluate(() => JSON.parse(window.name || "[]") as string[]);
+      const settings = { ignore: [], componentAttribute: "data-component" };
+      await load();
+      expect(await hasToggles(page, settings)).toBe(true);
+      expect(await hasToggles(page, { ...settings, ignore: [".pick"] })).toBe(false);
+      expect(await clicked()).toEqual([]);
+
+      const items = await checked();
+      expect(items.map((i) => i.text)).toEqual(["Card one"]);
+      const { rest, checked: on } = items[0]!.states;
+      const png = (file?: string) => readFileSync(path.join(temp.dir, file!));
+      expect(png(on!.file)).not.toEqual(png(rest!.file));
+      expect(lines).toContain('states: "Pick cards" shows them');
+      expect(await clicked()).toContain("box");
+      expect(await clicked()).not.toContain("delete");
+      expect(posts).toEqual([]);
+      // Mode quitté, même gardé dans le stockage.
+      expect(await page.locator(".pick").getAttribute("aria-hidden")).toBe("true");
+      expect(await page.evaluate(() => localStorage.getItem("mode"))).toBeNull();
+
+      // Aucun bouton ne les montre : le journal le dit.
+      mode = "Nothing";
+      expect(await checked()).toEqual([]);
+      expect(lines).toContain("states: no button shows the hidden checkboxes");
+      expect(lines.at(-1)).toBe(
+        "states: no checkbox, radio button or switch to check on this page",
+      );
+      expect(await clicked()).not.toContain("delete");
+    } finally {
+      await browser.close();
+    }
+  }, 60_000);
 });

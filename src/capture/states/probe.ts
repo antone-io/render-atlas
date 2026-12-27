@@ -37,7 +37,7 @@ const SETTLE_MAX_MS = 1200;
 
 type ShownBy = NonNullable<StatesItem["shownBy"]>;
 
-const scan = (
+export const scan = (
   ctx: StatesContext,
   frame: Frame,
   mode: "snapshot" | "scan",
@@ -55,11 +55,11 @@ const scan = (
     })
     .catch((): AppearScan => ({ roots: [], changed: true, removed: 0 }));
 
-const quiet = (frame: Frame) =>
+export const quiet = (frame: Frame) =>
   frame.evaluate(waitQuiet, [QUIET_MS, SETTLE_MAX_MS] as const).catch(() => undefined);
 
 // Stockage du document : un clic qui l'écrit (thème, bandeau fermé) est annulé, puis la page rechargée.
-const readStorage = (frame: Frame) =>
+export const readStorage = (frame: Frame) =>
   frame
     .evaluate(() =>
       JSON.stringify(
@@ -69,7 +69,7 @@ const readStorage = (frame: Frame) =>
       ),
     )
     .catch(() => "");
-const writeStorage = (frame: Frame, saved: string) =>
+export const writeStorage = (frame: Frame, saved: string) =>
   frame
     .evaluate((saved) => {
       const [local, session] = JSON.parse(saved) as Array<Array<[string, string]>>;
@@ -172,7 +172,7 @@ async function captureAppeared(
  * Remet la page : souris dehors (et Échap après un clic, ou si le contenu reste), puis compare au
  * relevé. Rend false si la page n'est pas revenue à son état d'origine (à recharger).
  */
-async function settleBack(
+export async function settleBack(
   ctx: StatesContext,
   frame: Frame,
   trigger: string,

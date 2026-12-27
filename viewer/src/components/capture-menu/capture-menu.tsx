@@ -183,7 +183,7 @@ export const CaptureMenu: FC<Props> = ({ at, onClose, onRemove }) => {
         disabled: busy,
         items: [
           ...VARIANTS.flatMap(({ label, icon: Icon, key }): ContextMenuItem[] => {
-            // « Checked » : rien sans une case sur la page.
+            // « Checked » : pas de ligne quand la capture n'a vu aucune case.
             const own = pagesFor(shown, pages, key);
             if (!own.length) return [];
             const mark = shownMark(shown, own, key);

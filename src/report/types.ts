@@ -4,8 +4,7 @@
  */
 /** Bilan des états d'une page (`--states`), détail dans `states.json`. */
 export type StatesNote =
-  | { captured: number; duplicates: number; truncated: boolean; ms: number }
-  | { error: string };
+  { captured: number; duplicates: number; truncated: boolean; ms: number } | { error: string };
 
 /** Bilan des scénarios d'une page (`--scenarios`), détail dans `scenarios.json`. */
 export type ScenariosNote =
@@ -35,8 +34,8 @@ export type PageResult = {
   /** À la capture : un chargement encore visible, ou une zone principale encore vide. */
   loading?: boolean;
   /**
-   * La page montre une case, une radio ou un interrupteur à cocher : la variante `checked` y a un
-   * sens. Absent : page pas prête, ou capturée avant ce champ.
+   * La page a une case, une radio ou un interrupteur à cocher, même caché derrière un mode : la
+   * variante `checked` y a un sens. Absent : pas su (page pas prête, ou capturée avant ce champ).
    */
   toggles?: boolean;
   ok: boolean;

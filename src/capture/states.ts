@@ -22,7 +22,8 @@
  * seulement noté (« vu aussi sur »).
  *
  * 4. Cases, radios et interrupteurs cochés : vrai clic, puis second clic pour remettre. Seulement à la
- *    demande (`refresh --variants checked`) : `--states` ne change aucun réglage.
+ *    demande (`refresh --variants checked`) : `--states` ne change aucun réglage. Cachés derrière un
+ *    mode (« Sélectionner ») : le bouton qui les montre est cherché par essai, puis la page rechargée.
  *
  * 5. Déclencheurs d'un type déjà vu mais au texte différent (« Nouveau lien » après « Ajouter un
  *    breakpoint ») : pas d'états forcés, seulement un clic, une fois par texte, langue et écran sur
@@ -49,7 +50,8 @@ import {
   type StatesContext,
   type Target,
 } from "./states/interact.js";
-import { checkedState, probeState } from "./states/probe.js";
+import { enterMode, hiddenToggles, MODE_TRIES, modeOpeners, TOGGLES } from "./states/mode.js";
+import { checkedState, probeState, readStorage, writeStorage } from "./states/probe.js";
 import {
   itemId,
   pageRef,
@@ -85,12 +87,10 @@ export type StatesSettings = {
 const DANGER_RE =
   /supprim|delete|retir|remove|d[ée]connect|logout|log out|sign out|archiv|bann|r[ée]voq|revoke|vider|empty trash/i;
 
-const TOGGLES =
-  "input[type=checkbox], input[type=radio], [role=checkbox], [role=switch], [role=radio]";
-
 /**
- * La page montre-t-elle une case, une radio ou un interrupteur que la variante `checked` peut
- * prendre ? Lu dans la page : le code dit seulement ce qui pourrait s'afficher.
+ * La page a-t-elle une case, une radio ou un interrupteur que la variante `checked` peut prendre ?
+ * Lu dans la page : le code dit seulement ce qui pourrait s'afficher. Une case cachée derrière un
+ * mode compte, sans clic ici : la garde d'écriture n'est pas posée.
  */
 export async function hasToggles(
   page: Page,
@@ -104,7 +104,8 @@ export async function hasToggles(
     ignore,
     componentAttribute,
   });
-  return found.some((el) => el.checkable);
+  if (found.some((el) => el.checkable)) return true;
+  return (await hiddenToggles(page, { dangerSource: DANGER_RE.source, ignore })) > 0;
 }
 
 const blur = (page: Page) =>
@@ -243,6 +244,12 @@ export async function captureStates(
       }
     },
   };
+  /** Page rechargée, marqueurs reposés par type. */
+  const restart = async () => {
+    await settings.reload();
+    await scopes.reset();
+    await ctx.remark();
+  };
   const blocked: string[] = [];
   // Clics des menus et sous-menus : aucune écriture ne part (même garde que les scénarios).
   const allowWrites = settings.allowWrites ?? [];
@@ -260,10 +267,8 @@ export async function captureStates(
     const say = settings.progress ?? (() => undefined);
     say(`states: ${latest.main.length} elements found`);
     let forcedCount = 0;
-    for (const { el, frame } of latest.main) {
-      if (!relevant(el)) continue;
-      const entry = register(el, frame);
-      if (!entry) continue;
+    const takeForced = async (el: Collected, frame: Frame) => {
+      if (!register(el, frame)) return;
       say(`states: element ${++forcedCount} (${forced.join(", ") || "rest"})`);
       const target = mine.at(-1)!;
       // Nœud perdu en cours de route (DOM remplacé) : un second essai après remarquage.
@@ -273,23 +278,79 @@ export async function captureStates(
           target.entry.error = error.message.split("\n")[0];
         });
       });
-    }
+    };
+    for (const { el, frame } of latest.main) if (relevant(el)) await takeForced(el, frame);
     // Survols et clics après les états forcés : ils peuvent modifier la page.
-    const checks = wants("checked") ? mine.filter((t) => t.el.checkable && !t.entry.error) : [];
-    for (const [i, target] of checks.entries()) {
-      if (Date.now() > deadline) {
-        stats.truncated = true;
-        say("states: time limit reached");
-        break;
+    /** `again` : remet la page après une case qui l'a changée. */
+    const takeChecked = async (targets: Target[], again: () => Promise<unknown>) => {
+      const checks = targets.filter((t) => t.el.checkable && !t.entry.error);
+      for (const [i, target] of checks.entries()) {
+        if (Date.now() > deadline) {
+          stats.truncated = true;
+          say("states: time limit reached");
+          break;
+        }
+        if (target.el.id === "absent") continue;
+        say(`states: checkbox ${i + 1}/${checks.length}`);
+        const clean = await checkedState(ctx, target).catch(() => false);
+        if (!clean) await again();
       }
-      if (target.el.id === "absent") continue;
-      say(`states: checkbox ${i + 1}/${checks.length}`);
-      const clean = await checkedState(ctx, target).catch(() => false);
-      if (!clean) {
-        await settings.reload();
-        await scopes.reset();
-        await ctx.remark();
+    };
+    /** Cases cachées derrière un mode : cherche le bouton qui les montre, les coche, recharge. */
+    const takeHidden = async () => {
+      const main = page.mainFrame();
+      const count = () => hiddenToggles(main, args).catch(() => 0);
+      const hidden = await count();
+      if (!hidden) return;
+      const nameOf = (el: Collected) => `${el.key}|${el.text.toLowerCase()}`;
+      const tried = new Set<string>();
+      const openers = () =>
+        modeOpeners([...latest.main, ...latest.variants]).filter(
+          ({ el, frame }) => frame === main && !tried.has(nameOf(el)),
+        );
+      say(`states: ${hidden} hidden checkboxes, looking for the button that shows them`);
+      const storage = await readStorage(main);
+      let opener: Collected | undefined;
+      for (let queue = openers(); queue.length && tried.size < MODE_TRIES && !opener;) {
+        if (Date.now() > deadline) {
+          stats.truncated = true;
+          break;
+        }
+        const next = queue.shift()!;
+        tried.add(nameOf(next.el));
+        const result = await enterMode(ctx, next).catch(() => "dirty" as const);
+        if (result === "shown") opener = next.el;
+        if (result !== "dirty") continue;
+        await restart();
+        await count();
+        queue = openers();
       }
+      if (!opener) return say("states: no button shows the hidden checkboxes");
+      const { text, label } = opener;
+      const wanted = nameOf(opener);
+      say(`states: "${text || label}" shows them`);
+      const known = new Set(mine.map((t) => t.entry.key));
+      const from = mine.length;
+      latest = await collectPage();
+      for (const { el, frame } of latest.main)
+        if (el.checkable && !known.has(el.key)) await takeForced(el, frame);
+      await takeChecked(mine.slice(from), async () => {
+        await restart();
+        await count();
+        const button = modeOpeners([...latest.main, ...latest.variants]).find(
+          ({ el }) => nameOf(el) === wanted,
+        );
+        if (button && (await enterMode(ctx, button)) === "shown") await ctx.remark();
+      });
+      // Le mode peut être gardé par la page : stockage remis avant le rechargement.
+      if ((await readStorage(main)) !== storage) await writeStorage(main, storage);
+      await restart();
+    };
+    if (wants("checked")) {
+      await takeChecked([...mine], restart);
+      await takeHidden();
+      if (!mine.some((t) => t.entry.states.checked))
+        say("states: no checkbox, radio button or switch to check on this page");
     }
     const tooltips = wants("tooltip") ? mine.filter((t) => t.el.tooltip) : [];
     if (tooltips.length) say(`states: ${tooltips.length} tooltips`);
@@ -314,11 +375,7 @@ export async function captureStates(
       say(`states: click ${i + 1}/${probes.length}`);
       if (target.el.probeClick) store.opened.add(openKey(target.el));
       const clean = await probeState(ctx, target).catch(() => false);
-      if (!clean) {
-        await settings.reload();
-        await scopes.reset();
-        await ctx.remark();
-      }
+      if (!clean) await restart();
     }
     // Copie : les items des menus ouverts s'ajoutent à `mine` pendant la boucle.
     const menus = wants("open") ? mine.filter((t) => t.el.openable) : [];
@@ -337,12 +394,8 @@ export async function captureStates(
         };
         return false;
       });
-      if (!clean) {
-        // Menu resté ouvert ou navigation : page rechargée, marqueurs reposés par type.
-        await settings.reload();
-        await scopes.reset();
-        await ctx.remark();
-      }
+      // Menu resté ouvert ou navigation.
+      if (!clean) await restart();
     }
     // Déclencheurs d'un type déjà vu, au texte jamais ouvert : variantes de la page et premiers
     // exemplaires d'un type capturé ailleurs. Liste refaite après un rechargement (marqueurs neufs).
@@ -381,9 +434,7 @@ export async function captureStates(
       };
       const clean = await probeState(ctx, { entry: scratch, el, frame }, true).catch(() => false);
       if (!clean) {
-        await settings.reload();
-        await scopes.reset();
-        await ctx.remark();
+        await restart();
         queue = pending();
       }
     }

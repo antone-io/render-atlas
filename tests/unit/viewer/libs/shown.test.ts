@@ -6,6 +6,7 @@ const shown = {
   variants: { a: ["hover" as const], b: ["hover" as const, "open" as const] },
   scenarios: ["b"],
   toggles: ["b"],
+  noToggles: ["a"],
 };
 
 describe("shownMark", () => {
@@ -22,13 +23,20 @@ describe("shownMark", () => {
 });
 
 describe("pagesFor", () => {
-  it("keeps the checked variant for pages with a toggle", () => {
+  it("drops the checked variant only for pages known to have no toggle", () => {
     expect(pagesFor(shown, ["a", "b"], "hover")).toEqual(["a", "b"]);
     expect(pagesFor(shown, ["a", "b"], "checked")).toEqual(["b"]);
     expect(pagesFor(shown, ["a"], "checked")).toEqual([]);
-    expect(pagesFor(undefined, ["a"], "checked")).toEqual([]);
+    // Rapport ancien : pas su, la ligne reste.
+    expect(pagesFor(shown, ["a", "b", "old"], "checked")).toEqual(["b", "old"]);
+    expect(pagesFor(undefined, ["a"], "checked")).toEqual(["a"]);
     // Déjà montrée : la ligne reste, pour pouvoir la retirer.
-    const before = { variants: { a: ["checked" as const] }, scenarios: [], toggles: [] };
+    const before = {
+      variants: { a: ["checked" as const] },
+      scenarios: [],
+      toggles: [],
+      noToggles: ["a"],
+    };
     expect(pagesFor(before, ["a"], "checked")).toEqual(["a"]);
   });
 });

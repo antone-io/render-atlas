@@ -70,14 +70,22 @@ describe("shownIn", () => {
       results: [
         { ...at, ...page("home"), toggles: true },
         { ...at, ...page("about"), toggles: false },
+        // Capturée avant ce champ : dans aucune liste.
+        { ...at, ...page("old") },
       ],
     };
     expect(shownIn(states(), scenarios, summary as never)).toEqual({
       variants: { [HOME]: ["hover", "focus", "open"], [ABOUT]: ["hover"] },
       scenarios: [HOME],
       toggles: [HOME],
+      noToggles: [ABOUT],
     });
-    expect(shownIn(null, null, null)).toEqual({ variants: {}, scenarios: [], toggles: [] });
+    expect(shownIn(null, null, null)).toEqual({
+      variants: {},
+      scenarios: [],
+      toggles: [],
+      noToggles: [],
+    });
   });
 });
 

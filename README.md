@@ -711,7 +711,7 @@ type PageResult = {
   finalUrl?: string;
   mocks?: string[]; // mocked responses the page received before the capture
   warnings?: string[]; // "redirected to /login", "empty page", "JS error: …"
-  toggles?: boolean; // the page shows a checkbox, a radio button or a switch
+  toggles?: boolean; // the page has a checkbox, a radio button or a switch, even hidden behind a mode; absent: not known
   loading?: boolean; // a loader was still visible, or <main> was still empty
   ok: boolean;
   error?: string;
@@ -940,8 +940,14 @@ A checked box says that the report shows these images for this page (same locale
 
 **Checked** takes the checkboxes, radio buttons and switches of the page after a real click, one per element
 type. A box already checked is shown unchecked. Then the page is put back as it was. Writes to the server stay
-blocked, so no real setting changes. The line shows only when the capture found one of these elements on the
-page (`toggles` in `summary.json`). In a report made before this version, use "Capture again" on the page first.
+blocked, so no real setting changes.
+
+- The line is hidden only when the capture found none of these elements (`toggles: false` in `summary.json`).
+  In a report made before this version, the answer is not known: the line shows.
+- Boxes hidden behind a mode ("Select" above a list) count too. Render Atlas clicks the safe buttons of the page,
+  12 at most, until one shows the boxes. It takes them, then reloads the page. A button with a destructive label
+  is never clicked.
+- When nothing can be checked, the log on the Run page says so.
 
 A page with scenarios also has a checked **Scenarios** line: uncheck it to remove them. "Capture again" plays
 them again. To add variants from the command line:

@@ -27,6 +27,8 @@ export type Shown = {
   scenarios: string[];
   /** Pages avec une case, une radio ou un interrupteur à cocher (`PageResult.toggles`). */
   toggles: string[];
+  /** Pages sans rien à cocher (`toggles: false`). Dans aucune des deux listes : pas su. */
+  noToggles: string[];
 };
 
 /** À retirer de ces pages. */
@@ -66,12 +68,15 @@ export function shownIn(
     for (const key of variantsOf(item)) known.add(key);
     if (known.size) byPage.set(id, known);
   }
+  const pagesWith = (toggles: boolean) =>
+    (summary?.results ?? []).filter((r) => r.toggles === toggles).map((r) => pageId(r));
   return {
     variants: Object.fromEntries(
       [...byPage].map(([id, keys]) => [id, VARIANT_KEYS.filter((key) => keys.has(key))]),
     ),
     scenarios: [...new Set((scenarios?.scenarios ?? []).map((s) => pageId(s)))],
-    toggles: (summary?.results ?? []).filter((r) => r.toggles).map((r) => pageId(r)),
+    toggles: pagesWith(true),
+    noToggles: pagesWith(false),
   };
 }
 
