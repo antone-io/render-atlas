@@ -223,6 +223,26 @@ describe("context builders (canvas, Pages, States, Scenarios)", () => {
     const lines = formatCaptureContext(ctx).split("\n");
     expect(lines).toContain("Frame: http://localhost/preview");
     // Après la capture, avant l'image : l'agent lit d'abord où se trouve l'élément.
-    expect(lines.indexOf("Frame: http://localhost/preview")).toBeLessThan(lines.indexOf("Image: s/r.png"));
+    expect(lines.indexOf("Frame: http://localhost/preview")).toBeLessThan(
+      lines.indexOf("Image: s/r.png"),
+    );
+  });
+});
+
+describe("stateContext of a pop-up", () => {
+  it("says which button opens it", () => {
+    const window = {
+      label: "Modal [dialog]",
+      component: "Modal",
+      text: "Invite a member",
+      locale: "en",
+      viewport: "desktop",
+      page: { route: "/team" },
+      shownBy: { text: "Actions > Invite" },
+    };
+    const text = (states: object) =>
+      formatCaptureContext(stateContext({ ...window, states }, "Pop-up", { file: "w.png" }));
+    expect(text({ popup: { file: "w.png" } })).toContain("Opened by: Actions > Invite");
+    expect(text({ open: { file: "w.png" } })).not.toContain("Opened by");
   });
 });

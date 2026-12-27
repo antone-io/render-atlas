@@ -22,6 +22,20 @@ describe("elementTitle", () => {
     expect(title("Checkbox [checkbox]", "Checkbox")).toBe("Checkbox / ");
   });
 
+  it("names a pop-up after its title and its button", () => {
+    const popup = {
+      label: "Modal [dialog]",
+      component: "Modal",
+      shownBy: { text: "Actions > Invite" },
+      states: { popup: { file: "a.png" } },
+    };
+    expect(elementTitle({ ...popup, text: "Invite a member" })).toEqual({
+      name: "Invite a member",
+      detail: "opened by “Actions > Invite”",
+    });
+    expect(elementTitle({ ...popup, text: "" }).name).toBe("Modal");
+  });
+
   it("keeps a label that does not start with the component", () => {
     expect(title("Nav menu", "Header", "Home")).toBe("Nav menu / “Home”");
   });

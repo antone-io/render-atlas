@@ -132,6 +132,21 @@ describe("layoutSection, one view", () => {
     });
   });
 
+  it("shows a pop-up, which has no rest state, at its own size", () => {
+    const window: StateSource = {
+      ...state,
+      text: "New site",
+      shownBy: { text: "New" },
+      states: { popup: { file: "states/w-popup.png", width: 480, height: 320 } },
+    };
+    const { items, labels } = layoutColumn(column({ scenarios: [], states: [window] }), 0, sizeOf);
+    const shots = items.filter((i) => i.kind === "state");
+    expect(shots).toHaveLength(1);
+    expect(shots[0]!.w / shots[0]!.h).toBeCloseTo(1.5);
+    expect(labels).toContainEqual(expect.objectContaining({ kind: "s", text: "Pop-up" }));
+    expect(labels).toContainEqual(expect.objectContaining({ text: "New site" }));
+  });
+
   it("uses the size given by the JSON before the measured size", () => {
     const sized: ScenarioSource = {
       ...scenario,

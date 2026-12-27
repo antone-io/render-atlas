@@ -138,6 +138,7 @@ async function runJobs(input: {
               options.states && !elsewhere
                 ? await captureStates(page, job, outDir, {
                     ...options.states,
+                    also: options.states.also?.[pageId(job)],
                     reload,
                     ignore: config.ignore,
                     componentAttribute: config.componentAttribute,

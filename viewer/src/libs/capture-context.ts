@@ -30,6 +30,8 @@ export type CaptureContext = {
   frame?: string;
   label?: string;
   text?: string;
+  /** Bouton qui ouvre cette fenêtre. */
+  openedBy?: string;
   status?: string;
   /** Réponses simulées reçues par la page : ses données ne viennent pas toutes de la base. */
   mocks?: string[];
@@ -84,6 +86,7 @@ export function formatCaptureContext(ctx: CaptureContext, reportDir: string | nu
     ...line("File", ctx.file && reportDir ? imagePath(ctx.file, reportDir) : undefined),
     ...line("Label", ctx.label),
     ...line("Text", ctx.text),
+    ...line("Opened by", ctx.openedBy),
     ...line("Status", ctx.status),
     ...line("Mocked responses", ctx.mocks?.join(", ")),
     ...line("Warnings", warnings.join(" · ")),
@@ -185,6 +188,8 @@ type StateItemLike = {
   viewport: string;
   page: { route: string; url?: string };
   frame?: string;
+  shownBy?: { text: string };
+  states?: { popup?: unknown };
 };
 
 /** Un état d'un élément : image, « pas de changement » ou note. */
@@ -204,6 +209,7 @@ export function stateContext(it: StateItemLike, name: string, s: StateShotLike):
     frame: it.frame,
     label: it.label,
     text: it.text,
+    openedBy: it.states?.popup ? it.shownBy?.text : undefined,
     warnings: s.note ? [s.note] : s.same ? ["No visual change"] : [],
   };
 }

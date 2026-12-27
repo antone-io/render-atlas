@@ -107,6 +107,26 @@ describe("removeVariants", () => {
   });
 });
 
+describe("a pop-up", () => {
+  const json = (): StatesJson => ({
+    ...states(),
+    items: [
+      ...states().items,
+      item("window", "home", {
+        states: { popup: image("w") },
+        shownBy: { trigger: "Button", text: "New", action: "click" },
+      }),
+    ],
+  });
+
+  it("is its own variant, not what an open menu showed", () => {
+    expect(shownIn(json(), null, null).variants[HOME]).toEqual(["hover", "focus", "open", "popup"]);
+    const home = new Set([HOME]);
+    expect(keysOf(removeVariants(json(), home, ["open"]))).toContain("window: popup");
+    expect(keysOf(removeVariants(json(), home, ["popup"]))).toEqual(keysOf(states()));
+  });
+});
+
 describe("removeShown", () => {
   let tmp: ReturnType<typeof makeTempDir>;
   const json = (name: string) => JSON.parse(readFileSync(path.join(tmp.dir, name), "utf8"));

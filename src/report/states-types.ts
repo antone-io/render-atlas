@@ -3,7 +3,10 @@
  * Ajouter un champ est permis ; en retirer ou en renommer un casse les lecteurs.
  */
 
-/** États capturés, dans l'ordre d'affichage. `open-*` : premier item du menu ouvert. */
+/**
+ * États capturés, dans l'ordre d'affichage. `open-*` : premier item du menu ouvert. `popup` : fenêtre
+ * ouverte par un bouton, un élément à part, sans repos (`shownBy` dit quel bouton).
+ */
 export const STATE_KEYS = [
   "rest",
   "hover",
@@ -14,6 +17,7 @@ export const STATE_KEYS = [
   "open-hover",
   "open-focus",
   "open-active",
+  "popup",
   "tooltip",
 ] as const;
 
@@ -22,7 +26,8 @@ export type StateKey = (typeof STATE_KEYS)[number];
 /**
  * États demandés à part pour une page (`render-atlas refresh --variants`). `open` vaut pour tous les
  * `open-*`. `checked` (case, radio ou interrupteur, après un clic) n'existe qu'à la demande :
- * `--states` ne change aucun réglage. Le repos est toujours repris : les autres états se comparent à lui.
+ * `--states` ne change aucun réglage. `popup` aussi : chaque bouton est cliqué, c'est long. Le repos est
+ * toujours repris : les autres états se comparent à lui.
  */
 export const VARIANT_KEYS = [
   "hover",
@@ -30,6 +35,7 @@ export const VARIANT_KEYS = [
   "active",
   "checked",
   "open",
+  "popup",
   "tooltip",
 ] as const satisfies readonly StateKey[];
 

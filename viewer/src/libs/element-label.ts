@@ -9,8 +9,16 @@ export function elementTitle(item: {
   label: string;
   component: string;
   text?: string;
+  shownBy?: { text: string };
+  states?: { popup?: unknown };
 }): ElementTitle {
   const { label, component: name, text } = item;
+  // Fenêtre : son titre et le bouton qui l'ouvre la nomment mieux que son composant.
+  if (item.states?.popup)
+    return {
+      name: text || name,
+      detail: item.shownBy?.text ? `opened by “${item.shownBy.text}”` : "",
+    };
   if (!label.startsWith(name)) return { name: label, detail: text ? `“${text}”` : "" };
   const rest = label.slice(name.length);
   const marks = [...rest.matchAll(/\[([^\]]+)\]|\(([^)]+)\)/g)].map((m) => (m[1] ?? m[2])!);

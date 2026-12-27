@@ -1,5 +1,6 @@
 import type { FC } from "react";
 import {
+  AppWindow,
   Circle,
   Focus,
   MessageSquare,
@@ -22,6 +23,7 @@ const ICONS: Record<StateKey, LucideIcon> = {
   "open-hover": MousePointer2,
   "open-focus": Focus,
   "open-active": Pointer,
+  popup: AppWindow,
   tooltip: MessageSquare,
 };
 

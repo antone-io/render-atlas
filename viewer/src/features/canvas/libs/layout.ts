@@ -92,6 +92,8 @@ export type StateSource = {
   alsoOn?: string[];
   /** Iframe de l'élément (URL ou nom). */
   frame?: string;
+  /** Bouton qui montre cet élément (fenêtre, menu, bulle). */
+  shownBy?: { text: string };
   states: Record<string, StateShot | undefined>;
 };
 
@@ -204,6 +206,7 @@ export const STATES: [StateKey, string][] = [
   ["open-hover", "Item hover"],
   ["open-focus", "Item focus"],
   ["open-active", "Item active"],
+  ["popup", "Pop-up"],
   ["tooltip", "Tooltip"],
 ];
 const VIEWPORT_ORDER = ["desktop", "tablet", "mobile"];
@@ -367,7 +370,8 @@ function rowTitle(it: StateSource): Pick<Row, "text" | "detail"> {
 function stateRows(col: Column, sizeOf: SizeOf): Row[] {
   return col.states.map((it) => {
     // Case sans image (« pas de changement ») : même taille que le repos.
-    const rest = it.states.rest;
+    // Une fenêtre n'a pas de repos : elle donne la taille de sa rangée.
+    const rest = it.states.rest ?? it.states.popup;
     const restSize = rest ? (given(rest) ?? (rest.file ? sizeOf(rest.file) : null)) : null;
     const fallback = restSize ?? STATE_FALLBACK;
     const scale = stateScale(restSize);
@@ -434,7 +438,7 @@ function stateRows(col: Column, sizeOf: SizeOf): Row[] {
  */
 function alsoRows(col: Column, sizeOf: SizeOf): Row[] {
   return (col.also ?? []).map((it) => {
-    const rest = it.states.rest;
+    const rest = it.states.rest ?? it.states.popup;
     const file = rest?.file ?? null;
     const size = rest && file ? (given(rest) ?? sizeOf(file)) : null;
     const scale = stateScale(size);
@@ -442,7 +446,7 @@ function alsoRows(col: Column, sizeOf: SizeOf): Row[] {
     const on = it.page?.route ?? "";
     const base = stateContext(
       { ...it, page: { route: on, url: it.page?.url ?? "" } },
-      "Rest",
+      it.states.popup ? "Pop-up" : "Rest",
       rest ?? { note: "Not captured" },
     );
     return {

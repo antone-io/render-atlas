@@ -32,6 +32,10 @@ export type Collected = {
    * ni onglet, ni lien vers une page, ni submit, ni libellé destructif, ni désactivé.
    */
   probeClick?: boolean;
+  /** Un de ses noms (bulle, icône, texte) annonce une suppression, une sortie ou un téléchargement. */
+  risky?: boolean;
+  /** Dans une fenêtre déjà ouverte. */
+  inDialog?: boolean;
   /** Case, radio ou interrupteur actif : un clic le coche (variante `checked`). */
   checkable?: boolean;
   /**
@@ -51,6 +55,10 @@ export type CollectArgs = {
   dangerSource: string;
   ignore: string[];
   componentAttribute: string;
+  /** Avec `risky` : libellés à ne pas cliquer pour chercher une fenêtre. */
+  riskySource?: string;
+  /** Textes différents gardés par type (défaut : 5). */
+  variants?: number;
   /** Exemplaire pas encore coché préféré : la variante `checked` le montre coché. */
   preferUnchecked?: boolean;
 };
@@ -67,6 +75,8 @@ export function collectElements({
   ignore,
   componentAttribute,
   preferUnchecked,
+  riskySource,
+  variants = 5,
 }: CollectArgs): Collected[] {
   const danger = new RegExp(dangerSource, "i");
   const SELECTOR = [
@@ -115,7 +125,7 @@ export function collectElements({
   const HOST = `${attr}-host`;
   const PROXY = `${attr}-proxy`;
   // Variantes ouvertes par type et par page, au plus (texte différent du premier exemplaire).
-  const VARIANTS = 5;
+  const VARIANTS = variants;
   let skip = [...ignore, BASE_IGNORE].join(", ");
   try {
     document.querySelector(skip);
@@ -488,6 +498,12 @@ export function collectElements({
     if (probeClick) item.probeClick = true;
     if (checkable) item.checkable = true;
     if (count > 1) item.variant = true;
+    if (riskySource) {
+      const names = [text, el.getAttribute("aria-label"), el.title, el.innerText, iconOf(el)];
+      if (new RegExp(riskySource, "i").test(names.join(" ").slice(0, 400))) item.risky = true;
+      if (el.closest("[role=dialog], [role=alertdialog], [aria-modal=true], dialog[open]"))
+        item.inDialog = true;
+    }
     if (proxy) {
       proxy.setAttribute(PROXY, id);
       item.proxy = `[${PROXY}="${id}"]`;

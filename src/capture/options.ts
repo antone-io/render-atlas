@@ -13,7 +13,13 @@ export type CaptureOptions = {
   workers: number;
   scale: number;
   /** `--states` : null si absent. */
-  states: { max: number; timeoutMs: number; only?: VariantKey[] } | null;
+  states: {
+    max: number;
+    timeoutMs: number;
+    only?: VariantKey[];
+    /** Par page (`pageId`) : variantes à la demande déjà dans le rapport, reprises avec les autres. */
+    also?: Record<string, VariantKey[]>;
+  } | null;
   scenarios: boolean;
   /** Ids des personas choisies (`--persona`), vide sans `personas` dans la config. */
   personas: string[];

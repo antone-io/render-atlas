@@ -1,5 +1,7 @@
 import type { Page } from "playwright";
 
+import { guardSockets } from "./sockets.js";
+
 export type GraphqlOperation = { name: string; mutation: boolean };
 
 /** Opérations GraphQL d'un corps de requête, ou null si ce n'est pas du GraphQL en JSON. */
@@ -57,7 +59,8 @@ export function writeBlockReason(
 
 /**
  * Bloque toute écriture de la page et note sa raison dans `blocked`. Une requête GraphQL
- * en lecture (query) passe : la page en a besoin pour s'afficher.
+ * en lecture (query) passe : la page en a besoin pour s'afficher. `sendBeacon` passe par la même
+ * route, les WebSocket par `guardSockets`.
  */
 export async function installWriteGuard(
   page: Page,
@@ -75,5 +78,9 @@ export async function installWriteGuard(
     return route.abort("blockedbyclient").catch(() => undefined);
   };
   await page.route("**/*", handler);
-  return () => page.unroute("**/*", handler).catch(() => undefined);
+  const freeSockets = await guardSockets(page, blocked, allowWrites);
+  return async () => {
+    await freeSockets();
+    await page.unroute("**/*", handler).catch(() => undefined);
+  };
 }

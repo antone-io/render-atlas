@@ -4,6 +4,7 @@ import path from "node:path";
 import type { ResolvedConfig } from "../config/load-config.js";
 import { recoverReport, writeJson } from "../report/read-report.js";
 import type { ScenariosReport } from "../report/scenarios-types.js";
+import { shownIn } from "../report/shown.js";
 import { pageId, type PageSources, type SourcesJson } from "../report/sources-types.js";
 import {
   VARIANT_KEYS,
@@ -21,6 +22,7 @@ import { readSources, SOURCES_FILE, stalePages } from "../sources/stale.js";
 import type { Job } from "./jobs.js";
 import { captureOptions, type CaptureOptions } from "./options.js";
 import { runCapture, type Logger, type Selection } from "./run.js";
+import { ON_DEMAND } from "./states.js";
 import { itemId, pageItemId } from "./states/store.js";
 
 /** Dossier des pages refaites, dans le rapport. `_` : ne peut pas être une persona. */
@@ -350,6 +352,18 @@ export function mergeRefresh(
   return { refreshed: [...redone], kept };
 }
 
+/**
+ * Variantes à la demande (`checked`, `popup`) que chaque page montre : une page refaite remplace tous
+ * ses états, et les perdrait.
+ */
+export function shownOnDemand(states: StatesJson | null): Record<string, VariantKey[]> {
+  return Object.fromEntries(
+    Object.entries(shownIn(states, null, null).variants)
+      .map(([id, keys]) => [id, keys.filter((key) => ON_DEMAND.includes(key))] as const)
+      .filter(([, keys]) => keys.length),
+  );
+}
+
 /** Nom de l'action dans la galerie (annuler, refaire) : « Variants (hover) · 3 pages ». */
 export function stepLabel(pages: number, variants?: VariantKey[]): string {
   const all = variants?.length === VARIANT_KEYS.length;
@@ -410,6 +424,7 @@ export async function refreshReport(input: {
     return { refreshed: [], kept };
   }
   await checkSite(config.baseUrl);
+  const before = readJson<StatesJson>(path.join(target, "states.json"));
   const limits = captureOptions({ ...input.flags, states: "true" }, config);
   const { states, scenarios, scale, statesMax, statesTime } = summary.options;
   const unique = (key: "locale" | "viewport") => [...new Set(jobs.map((job) => job[key]))];
@@ -422,7 +437,7 @@ export async function refreshReport(input: {
     states:
       states || variants
         ? {
-            ...(variants ? { only: variants } : {}),
+            ...(variants ? { only: variants } : { also: shownOnDemand(before) }),
             max: statesMax ?? limits.states!.max,
             timeoutMs: statesTime ? statesTime * 1000 : limits.states!.timeoutMs,
           }
@@ -433,7 +448,6 @@ export async function refreshReport(input: {
   };
   const redone = new Set(jobs.map((job) => pageId(job)));
   const merged = new Set<string>();
-  const before = readJson<StatesJson>(path.join(target, "states.json"));
   let streamed = false;
   // Rapport d'avant, gardé juste avant le premier changement : un site ou une session en échec ne
   // laisse pas d'action à annuler.

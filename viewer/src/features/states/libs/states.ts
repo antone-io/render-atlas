@@ -19,6 +19,7 @@ export const STATE_LABELS: Record<StateKey, string> = {
   "open-hover": "Item hover",
   "open-focus": "Item focus",
   "open-active": "Item pressed",
+  popup: "Pop-up",
   tooltip: "Tooltip",
 };
 

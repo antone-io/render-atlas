@@ -9,9 +9,10 @@ import {
   mergeStates,
   refreshJobs,
   restoreStates,
+  shownOnDemand,
   stepLabel,
 } from "../../../../src/capture/refresh.js";
-import type { StatesJson } from "../../../../src/report/states-types.js";
+import { VARIANT_KEYS, type StatesJson } from "../../../../src/report/states-types.js";
 import type { PageResult, Summary } from "../../../../src/report/types.js";
 import { makeConfig, makeTempDir, writeFile } from "../../helpers.js";
 
@@ -426,9 +427,26 @@ describe("stepLabel", () => {
   it("names the action to undo", () => {
     expect(stepLabel(1)).toBe("Capture again · 1 page");
     expect(stepLabel(3, ["hover", "focus"])).toBe("Variants (hover, focus) · 3 pages");
-    expect(stepLabel(2, ["hover", "focus", "active", "checked", "open", "tooltip"])).toBe(
-      "All variants · 2 pages",
-    );
+    expect(stepLabel(2, [...VARIANT_KEYS])).toBe("All variants · 2 pages");
+  });
+});
+
+describe("shownOnDemand", () => {
+  it("keeps the variants that --states does not take, page by page", () => {
+    const item = (routeKey: string, states: object) => ({
+      ...{ locale: "en", viewport: "desktop", page: { routeKey } },
+      states,
+    });
+    const image = { file: "a.png" };
+    const states = {
+      items: [
+        item("home", { rest: image, hover: image, checked: image }),
+        item("home", { popup: image }),
+        item("about", { rest: image, hover: image, checked: { note: "Disabled" } }),
+      ],
+    } as unknown as StatesJson;
+    expect(shownOnDemand(states)).toEqual({ "en/desktop/home": ["checked", "popup"] });
+    expect(shownOnDemand(null)).toEqual({});
   });
 });
 

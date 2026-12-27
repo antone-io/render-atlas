@@ -856,6 +856,8 @@ npx render-atlas --states --states-max 80 --states-time 300
   state, it is reloaded.
 - **Checked:** only when you ask for it (see [Variants of one page](#variants-of-one-page)). `--states`
   never changes a setting.
+- **Pop-ups:** the windows opened by a button, also only when you ask for them (see
+  [Pop-ups](#pop-ups)). Every button is clicked, so it takes longer.
 - **Tooltips:** a real hover on elements with `aria-describedby`.
 - **Content shown by JS:** a real hover on each element (repeated and pointer elements first). If
   nothing appears, a real click, only on safe elements: no field, toggle (`aria-pressed`,
@@ -921,14 +923,14 @@ type StatesJson = {
     ms;
   }>;
 };
-// StateKey: rest, hover, focus, active, checked, open, open-hover, open-focus, open-active, tooltip
+// StateKey: rest, hover, focus, active, checked, open, open-hover, open-focus, open-active, popup, tooltip
 ```
 
 PNG files: `states/<locale>/<viewport>/<routeKey>/<file>-<state>.png`.
 
 ### Variants of one page
 
-With `render-atlas ui`, right click a capture, then **Variants**: Hover, Focus, Active, Checked, Open menus, Tooltips.
+With `render-atlas ui`, right click a capture, then **Variants**: Hover, Focus, Active, Checked, Open menus, Pop-ups, Tooltips.
 A checked box says that the report shows these images for this page (same locale, viewport and account).
 
 - **Check** a variant: it is captured and added to the report, also when the report was made without
@@ -956,14 +958,44 @@ them again. To add variants from the command line:
 npx render-atlas refresh reports/screenshots/2026-12-05_2130 fr/desktop/pricing --variants hover,focus
 ```
 
-`--variants` takes `hover`, `focus`, `active`, `checked`, `open` (menus and their first item), `tooltip`, or `all`.
+`--variants` takes `hover`, `focus`, `active`, `checked`, `open` (menus and their first item), `popup`, `tooltip`, or `all`.
 
 - The image of the page and the rest state of these elements are captured again too. The other states of the
   page, its scenarios and the other pages stay as they are.
 - A type already captured on another page is captured here as well (field `variants: true`).
 - An element with none of the chosen states (no tooltip, for example) is not added.
 - "Capture again" uses the settings of the first capture. In a report made without `--states`, it leaves the
-  variants as they are. With `--states`, it replaces the states of the page.
+  variants as they are. With `--states`, it replaces the states of the page, and takes again the Checked and
+  Pop-ups images the page already shows.
+
+### Pop-ups
+
+**Pop-ups** captures the windows (dialogs) that a button opens, also when nothing in the page announces them:
+
+1. It clicks each visible button of the page, then looks for a new window: `[role=dialog]`,
+   `[role=alertdialog]`, `[aria-modal=true]` or `dialog[open]`.
+2. It captures the whole window, with the content that scrolls (4000 px high at most).
+3. It closes the window with Escape, or with its close button. If the page is not back to its first state, it
+   is reloaded.
+
+The rows of a menu are tried too ("Actions", then "Invite"). The image is named after the button and the title
+of the window. The same window opened by several buttons gives one image. A window already open when the page
+loads is not a pop-up. A button that opens nothing gives no image.
+
+What is never clicked: a destructive or leaving label (delete, remove, revoke, leave, sign out, with their
+French words, or a trash icon), a submit button, a link, a download, a field, and everything inside the window
+except its close button. **A window that confirms a deletion must be written as a [scenario](#scenarios).**
+
+Nothing is saved:
+
+- Writes to the server are blocked: GraphQL mutations, POST, PUT, PATCH, DELETE, `sendBeacon` and the WebSocket
+  messages that are not a subscription or a heartbeat. The log lists what was blocked.
+- A click never leaves the page with a new load, and never opens a tab.
+- `localStorage`, `sessionStorage` and the setting cookies are put back after each click.
+
+`--states-max` and `--states-time` limit the pop-ups of a page too (40 windows and 120 s, on top of the other
+variants). Count 15 s to 2 min per page: a button that opens another page costs a reload. This is why `--states`
+and `--all` leave the pop-ups out. Buttons inside iframes are not tried.
 
 ## Canvas
 

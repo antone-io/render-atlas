@@ -44,9 +44,9 @@ const isShown = (shot: StateShot | undefined) => Boolean(shot?.file || shot?.sam
 const variantOf = (key: string): VariantKey | undefined =>
   key.startsWith("open") ? "open" : VARIANT_KEYS.find((variant) => variant === key);
 
-/** Contenu apparu (menu, bulle) : il vient de la variante qui l'a montré. */
-const sourceOf = ({ shownBy }: StatesItem): VariantKey | undefined =>
-  shownBy && (shownBy.action === "click" ? "open" : "tooltip");
+/** Contenu apparu (menu, bulle) : il vient de la variante qui l'a montré. Une fenêtre a la sienne. */
+const sourceOf = ({ shownBy, states }: StatesItem): VariantKey | undefined =>
+  shownBy && !states.popup ? (shownBy.action === "click" ? "open" : "tooltip") : undefined;
 
 function variantsOf(item: StatesItem): VariantKey[] {
   const shown = Object.entries(item.states).filter(([, shot]) => isShown(shot));

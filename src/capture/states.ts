@@ -25,7 +25,10 @@
  *    demande (`refresh --variants checked`) : `--states` ne change aucun réglage. Cachés derrière un
  *    mode (« Sélectionner ») : le bouton qui les montre est cherché par essai, puis la page rechargée.
  *
- * 5. Déclencheurs d'un type déjà vu mais au texte différent (« Nouveau lien » après « Ajouter un
+ * 5. Fenêtres (`popup`) : vrai clic sur chaque bouton sûr et sur les lignes de menu, seulement à la
+ *    demande (`states/popup.ts`).
+ *
+ * 6. Déclencheurs d'un type déjà vu mais au texte différent (« Nouveau lien » après « Ajouter un
  *    breakpoint ») : pas d'états forcés, seulement un clic, une fois par texte, langue et écran sur
  *    le run ; ce qu'ils ouvrent est capturé s'il est nouveau (`shownBy` note le déclencheur).
  */
@@ -39,7 +42,7 @@ import type { StatesItem, StatesJson, VariantKey } from "../report/states-types.
 import type { StatesNote } from "../report/types.js";
 import { personaDir, type Job } from "./jobs.js";
 import { installMocks, type PageMocks } from "./mocks/install.js";
-import { collectElements, type Collected } from "./states/collect.js";
+import { collectElements, type CollectArgs, type Collected } from "./states/collect.js";
 import { installWriteGuard } from "./scenarios/guard.js";
 import { ATTR, frameBox, frameScopes } from "./states/dom.js";
 import {
@@ -51,6 +54,7 @@ import {
   type Target,
 } from "./states/interact.js";
 import { enterMode, hiddenToggles, MODE_TRIES, modeOpeners, TOGGLES } from "./states/mode.js";
+import { popupStates } from "./states/popup.js";
 import { checkedState, probeState, readStorage, writeStorage } from "./states/probe.js";
 import {
   itemId,
@@ -67,6 +71,8 @@ export type StatesSettings = {
   timeoutMs: number;
   /** Seulement ces états (`refresh --variants`), et les éléments qui en ont un. Défaut : tous. */
   only?: VariantKey[];
+  /** En plus de `--states` : variantes à la demande que cette page montre déjà. */
+  also?: VariantKey[];
   /** Recharge la page dans l'état de la capture (après un menu ouvert, par exemple). */
   reload: () => Promise<void>;
   /** Sélecteurs ignorés (config `ignore`). */
@@ -85,7 +91,17 @@ export type StatesSettings = {
 
 // Libellés qui annoncent une action destructive : jamais cliqués.
 const DANGER_RE =
-  /supprim|delete|retir|remove|d[ée]connect|logout|log out|sign out|archiv|bann|r[ée]voq|revoke|vider|empty trash/i;
+  /supprim|delete|retir|remove|d[ée]connect|disconnect|log[ -]?out|sign[ -]?out|quitter|\bleave\b|\bquit\b|archiv|bann|r[ée]voq|revoke|vider|empty trash|effacer|\berase|destroy/i;
+
+/** En plus, pour la recherche des fenêtres : corbeille en icône seule, téléchargement. */
+const RISKY_RE = new RegExp(
+  `${DANGER_RE.source}|\\btrash|corbeille|poubelle|t[ée]l[ée]charg|download`,
+  "i",
+);
+/** Variantes que `--states` seul ne prend pas. */
+export const ON_DEMAND: VariantKey[] = ["checked", "popup"];
+/** Boutons d'un même type essayés pour chercher les fenêtres (barre de boutons en icône). */
+const POPUP_VARIANTS = 30;
 
 /**
  * La page a-t-elle une case, une radio ou un interrupteur que la variante `checked` peut prendre ?
@@ -145,13 +161,14 @@ export async function captureStates(
     dangerSource: DANGER_RE.source,
     ignore: settings.ignore,
     componentAttribute: settings.componentAttribute,
-    preferUnchecked: Boolean(settings.only?.includes("checked")),
+    preferUnchecked: [...(settings.only ?? []), ...(settings.also ?? [])].includes("checked"),
   };
-  const collectIn = (frame: Frame, attr: string) =>
-    frame.evaluate(collectElements, { ...args, attr });
+  const collectIn = (frame: Frame, attr: string, more: Partial<CollectArgs> = {}) =>
+    frame.evaluate(collectElements, { ...args, ...more, attr });
   const { only } = settings;
-  // `checked` clique sur des réglages : seulement à la demande.
-  const wants = (key: VariantKey) => (only ? only.includes(key) : key !== "checked");
+  // `checked` clique sur des réglages, `popup` sur tous les boutons : seulement à la demande.
+  const wants = (key: VariantKey) =>
+    only ? only.includes(key) : !ON_DEMAND.includes(key) || Boolean(settings.also?.includes(key));
   const forced = forcedKeys(wants);
   /** Peut avoir un des états demandés. */
   const relevant = (el: Collected) =>
@@ -436,6 +453,30 @@ export async function captureStates(
       if (!clean) {
         await restart();
         queue = pending();
+      }
+    }
+    // En dernier : ses rechargements effacent les marqueurs, et son délai est à part.
+    if (wants("popup")) {
+      const many = { riskySource: RISKY_RE.source, variants: POPUP_VARIANTS };
+      const popups = await popupStates({
+        ctx: { ...ctx, collect: (frame, attr) => collectIn(frame, attr, many) },
+        collect: (attr) => collectIn(page.mainFrame(), attr, many),
+        reload: settings.reload,
+        claim: (el) => {
+          // Par page : la fenêtre d'une page ne manque pas à une autre refaite en même temps.
+          const key = `popup|${job.routeKey}|${openKey(el)}`;
+          return !store.opened.has(key) && Boolean(store.opened.add(key));
+        },
+        deadline: Date.now() + settings.timeoutMs,
+        max: settings.max,
+        say,
+      });
+      if (popups.truncated) stats.truncated = true;
+      if (!popups.popups) say("states: no new pop-up on this page");
+      if (blocked.length) {
+        const kinds = [...new Set(blocked)];
+        const more = kinds.length > 5 ? `, ${kinds.length - 5} more` : "";
+        say(`states: ${blocked.length} writes blocked (${kinds.slice(0, 5).join(", ")}${more})`);
       }
     }
   } finally {

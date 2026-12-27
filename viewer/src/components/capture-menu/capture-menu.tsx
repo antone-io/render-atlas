@@ -57,6 +57,7 @@ const VARIANTS: Array<{ label: string; key: VariantKey }> = [
   { label: "Active", key: "active" },
   { label: "Checked", key: "checked" },
   { label: "Open menus", key: "open" },
+  { label: "Pop-ups", key: "popup" },
   { label: "Tooltips", key: "tooltip" },
 ];
 
