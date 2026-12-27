@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { captureOptions, readFlags } from "./capture/options.js";
+import { refreshReport } from "./capture/refresh.js";
 import { runCapture } from "./capture/run.js";
 import { loadConfig } from "./config/load-config.js";
 import { recoverReport } from "./report/read-report.js";
@@ -18,6 +19,9 @@ Usage
   render-atlas [capture] [options]     capture every route, write summary.json
   render-atlas view [report-dir]       serve the gallery (latest report by default)
   render-atlas report [report-dir]     write the gallery pages again (index.html, canvas.html…)
+  render-atlas refresh [report-dir] [page…]
+                                       capture again, in the same report, the pages whose code
+                                       changed (or these pages: fr/desktop/projects/_slug_)
   render-atlas ui                      launcher page: pick options, run a capture, open its gallery
 
 Every capture is kept in its own directory: the gallery opens any of them. Ctrl+C during a
@@ -145,6 +149,7 @@ async function ui(flags: Record<string, string>) {
       launcher: true,
       live: launcher.live,
       liveDir: launcher.liveDir,
+      activity: launcher.activity,
     }),
   );
   const latest = launcher.reportDir();
@@ -178,6 +183,36 @@ async function view(flags: Record<string, string>, dir: string | undefined) {
   log(`[render-atlas] gallery: ${url} (${path.relative(process.cwd(), reportDir) || "."})`);
   log(`[render-atlas] canvas:  ${url}canvas/`);
   log("[render-atlas] Ctrl+C to stop");
+}
+
+/** Refait des pages d'un rapport, à leur place. Sans page donnée : celles dont le code a changé. */
+async function refresh(flags: Record<string, string>, [dir, ...pages]: string[]) {
+  const target = await reportDirFrom(flags, dir);
+  const config = await loadConfig(process.cwd(), flags.config);
+  let cleanup: (() => Promise<void>) | null = null;
+  let stopping = false;
+  onStopSignal(async () => {
+    stopping = true;
+    log("[render-atlas] stopping…");
+    await cleanup?.();
+  });
+  const done = await refreshReport({
+    config,
+    target,
+    pages,
+    flags,
+    log,
+    onCleanup: (fn) => (cleanup = fn),
+    ...(existsSync(path.join(viewerDir, "index.html")) ? { viewerDir } : {}),
+  }).catch((error: unknown) => {
+    if (stopping) return null;
+    throw error;
+  });
+  if (!done) return;
+  const { refreshed, kept } = done;
+  log(`\n[render-atlas] ${refreshed.length} refreshed, ${kept.length} not refreshed`);
+  log(`[render-atlas] report: ${target}`);
+  if (!stopping) process.exitCode = kept.length ? 1 : 0;
 }
 
 async function capture(flags: Record<string, string>) {
@@ -223,7 +258,7 @@ async function capture(flags: Record<string, string>) {
     `\n[render-atlas] ${counts.ok} ok, ${counts.failed} failed, ${counts.loading} loading, ${counts.skipped} skipped, ${Math.round(summary.durationMs / 1000)} s`,
   );
   for (const r of summary.results) {
-    if (r.loading) log(`  … ${r.locale} ${r.viewport} ${r.routeKey}: loading still visible`);
+    if (r.loading) log(`  … ${r.locale} ${r.viewport} ${r.routeKey}: ${r.warnings?.[0] ?? "loading still visible"}`);
     else if (!r.ok)
       log(`  ✗ ${r.locale} ${r.viewport} ${r.routeKey}: ${r.error ?? `HTTP ${r.status}`}`);
   }
@@ -243,6 +278,7 @@ async function main() {
   if (flags.help || command === "help") return log(HELP);
   if (command === "view") return view(flags, rest[0]);
   if (command === "report") return report(flags, rest[0]);
+  if (command === "refresh") return refresh(flags, rest);
   if (command === "ui") return ui(flags);
   if (command === "capture") return capture(flags);
   throw new Error(`Unknown command: ${command}\n\n${HELP}`);

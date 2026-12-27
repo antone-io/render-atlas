@@ -109,6 +109,16 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 const args = process.argv.slice(2);
 console.log("[render-atlas] args " + JSON.stringify(args));
+if (args[0] === "refresh") {
+  if (args.includes("en/desktop/kept")) {
+    console.log("[1/1] ✗ en desktop kept (1.0 s)");
+    console.error("[render-atlas] ✗ en/desktop/kept kept its previous image: HTTP 500");
+    process.exit(1);
+  }
+  console.log("[1/1] ✓ en desktop a (1.0 s)");
+  console.log("[render-atlas] ✓ updated: en/desktop/a");
+  process.exit(0);
+}
 if (args.includes("slow")) {
   process.on("SIGINT", () => { console.log("[render-atlas] session revoked"); process.exit(130); });
   console.log("[render-atlas] waiting");
@@ -378,6 +388,62 @@ describe("launcher server", () => {
     await waitFor((r) => r.state === "stopped");
   });
 
+  it("refuses to refresh an unknown report or page, or when nothing changed", async () => {
+    const pages = ["en/desktop/a", "en/desktop/kept"].map((id) => id.split("/"));
+    writeFile(
+      tmp.dir,
+      "reports/refresh/summary.json",
+      JSON.stringify({
+        run: "refresh",
+        startedAt: "2026-11-01T10:00:00.000Z",
+        results: pages.map(([locale, viewport, routeKey]) => ({ locale, viewport, routeKey })),
+      }),
+    );
+    for (const body of [
+      {},
+      { report: "nope" },
+      { report: "../reports/refresh" },
+      { report: "refresh" },
+      { report: "refresh", pages: [] },
+      { report: "refresh", pages: "en/desktop/a" },
+      { report: "refresh", pages: ["--config=x"] },
+    ])
+      expect((await post("/api/refresh", body)).status, JSON.stringify(body)).toBe(400);
+    expect(
+      (await post("/api/refresh", { report: "refresh" }, { origin: "http://evil.example" })).status,
+    ).toBe(403);
+  });
+
+  it("refreshes a page of an older report, without changing the current one", async () => {
+    const before = ((await request("/api/reports")).json() as ReportHistory).current;
+    const started = await post("/api/refresh", { report: "refresh", pages: ["en/desktop/a"] });
+    expect((started.json() as RunStatus).refresh).toEqual({
+      report: "refresh",
+      pages: ["en/desktop/a"],
+      done: 0,
+      state: "running",
+    });
+    // Pas une capture en direct : la galerie garde ses images.
+    expect(launcher.live()).toBe(false);
+    expect((await post("/api/refresh", { report: "refresh", pages: [] })).status).toBe(409);
+    const run = await waitFor((r) => r.state !== "running");
+    expect(run).toMatchObject({
+      state: "done",
+      refresh: { done: 1, updated: ["en/desktop/a"], state: "done" },
+    });
+    expect(run.command).toBe("render-atlas refresh reports/refresh en/desktop/a");
+    expect(((await request("/api/reports")).json() as ReportHistory).current).toBe(before);
+  });
+
+  it("gives the reason of a refresh that kept the previous image", async () => {
+    await post("/api/refresh", { report: "refresh", pages: ["en/desktop/kept"] });
+    await waitFor((r) => r.state !== "running");
+    expect(launcher.activity().refresh).toMatchObject({
+      state: "failed",
+      error: "en/desktop/kept kept its previous image: HTTP 500",
+    });
+  });
+
   it("marks a failed capture", async () => {
     await post("/api/run", { only: "fail" });
     expect(await waitFor((r) => r.state !== "running")).toMatchObject({
@@ -394,5 +460,30 @@ describe("launcher server", () => {
     const run = await waitFor((r) => r.state !== "running");
     expect(run).toMatchObject({ state: "stopped", exitCode: 130 });
     expect(run.log).toContain("[render-atlas] session revoked");
+  });
+
+  it("serves a newer report made in another terminal, but follows its own run first", async () => {
+    writeFile(
+      tmp.dir,
+      "reports/2026-12-20_10-00-00/summary.json",
+      JSON.stringify({ run: "terminal", results: [{ file: "a.png" }] }),
+    );
+    const other = await request("/atlas/summary.json");
+    expect(other.json()).toMatchObject({ run: "terminal" });
+    expect(other.headers["x-atlas-report"]).toBe("2026-12-20_10-00-00");
+    const history = (await request("/api/reports")).json() as ReportHistory;
+    expect(history.current).toBe("2026-12-20_10-00-00");
+    const info = (await request("/api/launcher")).json() as LauncherInfo;
+    expect(info.latestReport).toBe(path.join("reports", "2026-12-20_10-00-00"));
+    // Une version choisie reste la même.
+    const chosen = await request("/reports/2026-12-01_10-00-00/summary.json");
+    expect(chosen.json()).toMatchObject({ run: "old" });
+
+    await post("/api/run", { only: "live-persona" });
+    await waitFor((r) => r.log.some((l) => l.includes("captures")));
+    const own = await request("/atlas/summary.json");
+    expect(own.headers["x-atlas-report"]).toBe("2026-12-08_12-00-00");
+    await post("/api/stop", {});
+    await waitFor((r) => r.state === "stopped");
   });
 });

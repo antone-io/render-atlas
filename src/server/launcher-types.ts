@@ -1,3 +1,5 @@
+import type { RefreshStatus } from "../report/stale-types.js";
+
 /**
  * Contrat de l'API du lanceur (`render-atlas ui`) : lu par la page `/` de la galerie.
  * Ajouter un champ est permis ; en retirer ou en renommer un change `version`.
@@ -6,6 +8,7 @@
  * POST /api/run           RunRequest → RunStatus (409 si une capture tourne déjà)
  * GET  /api/run?since=N   → RunStatus, lignes de log à partir de la ligne N
  * POST /api/stop          → RunStatus
+ * POST /api/refresh       → voir `src/report/stale-types.ts`
  */
 
 /** Options d'une capture, choisies dans la page. Vérifiées par le serveur comme les flags de la CLI. */
@@ -43,6 +46,8 @@ export type RunStatus = {
   logTotal: number;
   /** Dossier du rapport, relatif au projet, dès qu'il est connu. */
   reportDir?: string;
+  /** Pages refaites dans un rapport existant ; absent pour une capture. */
+  refresh?: RefreshStatus;
 };
 
 export type LauncherInfo = {

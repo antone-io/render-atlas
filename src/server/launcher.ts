@@ -1,14 +1,19 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import type http from "node:http";
 import path from "node:path";
 import { createInterface } from "node:readline";
 
 import { captureOptions, readFlags } from "../capture/options.js";
 import type { ResolvedConfig } from "../config/load-config.js";
+import { pageId } from "../report/sources-types.js";
+import type { RefreshRequest, RefreshStatus } from "../report/stale-types.js";
+import type { Summary } from "../report/types.js";
+import { readLiveJson } from "../report/read-report.js";
+import { stalePages } from "../sources/stale.js";
 import { checkApiRequest, HttpError, sendJson } from "./http.js";
 import type { LauncherInfo, RunRequest, RunStatus } from "./launcher-types.js";
-import { findLatestReport, isReport } from "./reports.js";
+import { findLatestReport, findReport } from "./reports.js";
 
 /** Lignes de log gardées en mémoire (`logTotal` compte tout). */
 const MAX_LOG = 5000;
@@ -21,6 +26,11 @@ const KILL_AFTER_MS = 10_000;
 const REPORT_LINE = /^\[render-atlas\] report: (.+)$/;
 /** Ligne du début de la capture : `[render-atlas] 12 captures (admin), 4 workers → reports/…`. */
 const LIVE_LINE = /^\[render-atlas\] \d+ captures(?: \(.+\))?, \d+ workers → (.+)$/;
+/** Une page finie : `[3/12] ✓ fr desktop index (3.2 s)`. */
+const PAGE_LINE = /^\[\d+\/\d+\] /;
+/** Rafraîchissement : image d'une page mise dans le rapport. */
+const UPDATED_LINE = /^\[render-atlas\] ✓ updated: (.+)$/;
+const ERROR_LINE = /^\[render-atlas\] ✗ (.+)$/;
 
 function stringList(value: unknown, name: string): string[] {
   if (!Array.isArray(value) || !value.every((v) => typeof v === "string" && v.length > 0)) {
@@ -84,9 +94,9 @@ export function runRequestToFlags(body: unknown): string[] {
 }
 
 /** Commande à copier : valeurs entre apostrophes dès qu'elles ont un caractère du shell. */
-export function commandLine(flags: string[]): string {
+export function commandLine(flags: string[], command = "capture"): string {
   const quote = (v: string) => (/^[\w./,:=@%+-]+$/.test(v) ? v : `'${v.replace(/'/g, "'\\''")}'`);
-  return ["render-atlas", "capture", ...flags.map(quote)].join(" ");
+  return ["render-atlas", command, ...flags.map(quote)].join(" ");
 }
 
 function readBody(req: http.IncomingMessage): Promise<unknown> {
@@ -117,6 +127,17 @@ function readBody(req: http.IncomingMessage): Promise<unknown> {
   });
 }
 
+/** Pages d'un rapport, même tué avant d'écrire son `summary.json`. */
+function resultsOf(dir: string): Summary["results"] {
+  const file = path.join(dir, "summary.json");
+  const summary = (
+    existsSync(file)
+      ? JSON.parse(readFileSync(file, "utf8"))
+      : readLiveJson(dir, "summary.json", false)
+  ) as Partial<Summary> | undefined;
+  return summary?.results ?? [];
+}
+
 type Run = Omit<RunStatus, "log" | "logStart"> & {
   lines: string[];
   child: ChildProcess | null;
@@ -128,7 +149,7 @@ export type Launcher = {
   handle: (req: http.IncomingMessage, res: http.ServerResponse) => boolean;
   /**
    * Dossier absolu du rapport servi sous `/atlas/` : celui de la capture en cours dès que ses
-   * données live existent, sinon le dernier rapport fini. Null si aucun.
+   * données live existent, sinon le plus récent du dossier, d'où qu'il vienne. Null si aucun.
    */
   reportDir: () => string | null;
   /** Une capture tourne : la galerie relit les données chaque seconde. */
@@ -136,6 +157,8 @@ export type Launcher = {
   /** Dossier de la capture en cours, null avant ses premières données (session en création). */
   liveDir: () => string | null;
   info: () => LauncherInfo;
+  /** Capture en cours et dernier rafraîchissement, pour `/api/stale`. */
+  activity: () => { running: boolean; refresh: RefreshStatus | null };
   /** Arrête la capture en cours (SIGINT, puis SIGKILL après 10 s) et attend sa fin. */
   stop: () => Promise<void>;
 };
@@ -157,7 +180,8 @@ export function createLauncher(input: {
 }): Launcher {
   const { config, cwd, cliPath } = input;
   const configFlags = input.configArg ? ["--config", input.configArg] : [];
-  let latest = findLatestReport(config.outDir);
+  // Relu à chaque demande : une capture peut aussi être lancée dans un autre terminal.
+  const latest = () => findLatestReport(config.outDir);
   // Dossier de la capture en cours (absolu), connu dès sa première ligne de log.
   let liveDir: string | null = null;
   let run: Run | null = null;
@@ -174,6 +198,7 @@ export function createLauncher(input: {
   }
 
   function info(): LauncherInfo {
+    const report = latest();
     // `states` demandé seulement pour lire ses limites par défaut.
     const defaults = captureOptions({ states: "true" }, config);
     return {
@@ -193,7 +218,7 @@ export function createLauncher(input: {
         personas: defaults.personas,
       },
       run: status(),
-      latestReport: latest ? rel(latest) : null,
+      latestReport: report ? rel(report) : null,
     };
   }
 
@@ -207,12 +232,58 @@ export function createLauncher(input: {
     } catch (error) {
       throw new HttpError(400, (error as Error).message);
     }
-    const before = latest;
+    return launch({
+      command: commandLine([...flags, ...configFlags]),
+      args: ["capture", ...flags, "--no-serve", ...configFlags],
+    });
+  }
+
+  /**
+   * Refait des pages dans un rapport existant. Le corps vient du navigateur : le rapport et chaque
+   * page sont cherchés sur le disque, rien d'autre n'arrive à la commande.
+   */
+  function startRefresh(body: unknown): RunStatus {
+    if (run?.state === "running") throw new HttpError(409, "A capture is already running");
+    const { report, pages } = (body ?? {}) as Partial<RefreshRequest>;
+    const dir =
+      typeof report === "string" ? findReport(config.outDir, encodeURIComponent(report)) : null;
+    if (!dir) throw new HttpError(400, "report: unknown report");
+    let ids: string[];
+    if (pages === undefined) ids = stalePages(dir);
+    else {
+      try {
+        ids = stringList(pages, "pages");
+      } catch (error) {
+        throw new HttpError(400, (error as Error).message);
+      }
+      const known = new Set(resultsOf(dir).map((r) => pageId(r)));
+      if (ids.some((id) => !known.has(id))) throw new HttpError(400, "pages: unknown page");
+    }
+    if (!ids.length) throw new HttpError(400, "No page to refresh");
+    // Toutes les pages obsolètes : la commande les retrouve seule, elle reste courte.
+    const picked = pages === undefined ? [] : ids;
+    return launch({
+      command: commandLine([rel(dir), ...picked, ...configFlags], "refresh"),
+      args: ["refresh", dir, ...picked, ...configFlags],
+      refresh: { report: path.basename(dir), pages: ids, done: 0, state: "running" },
+      reportDir: rel(dir),
+    });
+  }
+
+  function launch(what: {
+    command: string;
+    args: string[];
+    refresh?: RefreshStatus;
+    reportDir?: string;
+  }): RunStatus {
+    const before = latest();
     const current: Run = {
       id: nextId++,
       state: "running",
       startedAt: new Date().toISOString(),
-      command: commandLine([...flags, ...configFlags]),
+      command: what.command,
+      ...(what.refresh ? { refresh: what.refresh } : {}),
+      ...(what.reportDir ? { reportDir: what.reportDir } : {}),
       lines: [],
       logTotal: 0,
       child: null,
@@ -224,6 +295,15 @@ export function createLauncher(input: {
       current.lines.push(line.length > MAX_LINE ? `${line.slice(0, MAX_LINE)}…` : line);
       current.logTotal++;
       if (current.lines.length > MAX_LOG) current.lines.splice(0, current.lines.length - MAX_LOG);
+      if (current.refresh) {
+        // Le rapport est déjà connu.
+        const { refresh } = current;
+        const updated = UPDATED_LINE.exec(line)?.[1];
+        if (updated) refresh.updated = [...(refresh.updated ?? []), updated];
+        if (PAGE_LINE.test(line)) refresh.done = Math.min(refresh.done + 1, refresh.pages.length);
+        refresh.error ??= ERROR_LINE.exec(line)?.[1];
+        return;
+      }
       const match = REPORT_LINE.exec(line);
       if (match) current.reportDir = rel(path.resolve(cwd, match[1]!.trim()));
       const liveMatch = LIVE_LINE.exec(line);
@@ -234,15 +314,11 @@ export function createLauncher(input: {
     };
     // Groupe de processus à part : le Ctrl+C du terminal ne touche pas l'enfant, `stop`
     // lui envoie un seul SIGINT (un second couperait la révocation de la session).
-    const child = spawn(
-      process.execPath,
-      [cliPath, "capture", ...flags, "--no-serve", ...configFlags],
-      {
-        cwd,
-        stdio: ["ignore", "pipe", "pipe"],
-        detached: process.platform !== "win32",
-      },
-    );
+    const child = spawn(process.execPath, [cliPath, ...what.args], {
+      cwd,
+      stdio: ["ignore", "pipe", "pipe"],
+      detached: process.platform !== "win32",
+    });
     current.child = child;
     for (const stream of [child.stdout, child.stderr])
       createInterface({ input: stream }).on("line", push);
@@ -254,12 +330,10 @@ export function createLauncher(input: {
         current.endedAt = new Date().toISOString();
         current.state = current.stopping ? "stopped" : exitCode === 0 ? "done" : "failed";
         if (!current.reportDir) {
-          const found = findLatestReport(config.outDir);
+          const found = latest();
           if (found && found !== before) current.reportDir = rel(found);
         }
-        const dir = current.reportDir ? path.resolve(cwd, current.reportDir) : null;
-        // Run arrêté : ses captures déjà prises sont gardées, c'est le dernier rapport.
-        if (dir && isReport(dir)) latest = dir;
+        if (current.refresh) current.refresh.state = current.state;
         liveDir = null;
         resolve();
       };
@@ -302,6 +376,7 @@ export function createLauncher(input: {
       return sendJson(res, 200, current);
     }
     if (key === "POST /api/run") return sendJson(res, 200, start(await readBody(req)));
+    if (key === "POST /api/refresh") return sendJson(res, 200, startRefresh(await readBody(req)));
     if (key === "POST /api/stop") {
       await readBody(req);
       if (!run) throw new HttpError(404, "No run yet");
@@ -324,6 +399,9 @@ export function createLauncher(input: {
   const running = () => run?.state === "running";
   const currentDir = () =>
     running() && liveDir && existsSync(path.join(liveDir, "atlas-data.js")) ? liveDir : null;
-  const reportDir = () => currentDir() ?? latest;
-  return { handle, reportDir, live: running, liveDir: currentDir, info, stop };
+  const reportDir = () => currentDir() ?? latest();
+  // Un rafraîchissement n'est pas une capture à suivre en direct : le rapport affiché reste.
+  const live = () => running() && !run?.refresh;
+  const activity = () => ({ running: running(), refresh: run?.refresh ?? null });
+  return { handle, reportDir, live, liveDir: currentDir, info, activity, stop };
 }

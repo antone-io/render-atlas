@@ -319,6 +319,41 @@ describe("startViewServer: history", () => {
     ]);
   });
 
+  it("gives the outdated images of a report, none without fingerprint, 404 for an unknown one", async () => {
+    writeFile(dir, "app/page.tsx", "after");
+    writeFile(
+      reports,
+      "one/sources.json",
+      JSON.stringify({
+        version: 1,
+        root: "../..",
+        appDir: "app",
+        files: [["app/page.tsx", "before"]],
+        sets: [[0]],
+        pages: { "fr/desktop/index": { route: "/", locale: "fr", set: 0 } },
+      }),
+    );
+    const one = await request("/api/stale?report=one");
+    expect(JSON.parse(one.body)).toMatchObject({
+      report: "one",
+      pages: { "fr/desktop/index": { total: 1 } },
+      causes: [{ file: "app/page.tsx", change: "changed", pages: 1 }],
+    });
+    // `view` : rien pour lancer une capture, donc pas d'action dans la galerie.
+    expect(JSON.parse(one.body)).not.toHaveProperty("launcher");
+    // Sans `report` : le rapport courant.
+    expect(JSON.parse((await request("/api/stale")).body)).toMatchObject({
+      report: "two",
+      pages: {},
+    });
+    for (const id of ["nope", "link", "..", "..%2Foutside"])
+      expect((await request(`/api/stale?report=${id}`)).status, id).toBe(404);
+    expect(
+      (await request("/api/stale", { headers: { host: `evil.example:${port}` } })).status,
+    ).toBe(403);
+    expect((await request("/api/stale", { method: "POST" })).status).toBeGreaterThanOrEqual(400);
+  });
+
   it("serves the JSON and PNG files of any report", async () => {
     const res = await request("/reports/one/summary.json");
     expect(JSON.parse(res.body)).toMatchObject({ name: "One" });

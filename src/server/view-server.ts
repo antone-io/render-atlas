@@ -4,6 +4,8 @@ import path from "node:path";
 import { pipeline } from "node:stream";
 
 import { readLiveJson } from "../report/read-report.js";
+import type { StaleReport } from "../report/stale-types.js";
+import { staleReport } from "../sources/stale.js";
 import { checkApiRequest, sendJson } from "./http.js";
 import { findReport, reportHistory } from "./reports.js";
 
@@ -78,6 +80,8 @@ type ServerInput = {
    * rapport d'avant pendant que la nouvelle capture ouvre sa session.
    */
   liveDir?: () => string | null;
+  /** Mode `ui` : capture en cours et dernier rafraîchissement (`/api/stale`). */
+  activity?: () => NonNullable<StaleReport["launcher"]>;
 };
 
 function notFound(res: http.ServerResponse, headers: Record<string, string> = {}): void {
@@ -152,15 +156,28 @@ export function startViewServer(input: ServerInput): Promise<http.Server> {
     });
   }
 
-  /** Historique et versions, en lecture seule. Rend false pour une autre URL. */
-  function history(req: http.IncomingMessage, res: http.ServerResponse, urlPath: string): boolean {
+  /** Images obsolètes du rapport `?report=<id>`, sinon du rapport courant. */
+  function sendStale(res: http.ServerResponse, id: string | null): void {
+    const dir =
+      id && outDir ? findReport(outDir, encodeURIComponent(id), getLiveDir()) : getReportDir();
+    if (id && !dir) return sendJson(res, 404, { error: "Unknown report" });
+    const report: StaleReport = dir
+      ? staleReport(dir)
+      : { version: 1, report: null, revision: null, pages: {}, causes: [] };
+    sendJson(res, 200, { ...report, ...(input.activity ? { launcher: input.activity() } : {}) });
+  }
+
+  /** Historique, versions et images obsolètes, en lecture seule. Rend false pour une autre URL. */
+  function history(req: http.IncomingMessage, res: http.ServerResponse, url: URL): boolean {
+    const urlPath = url.pathname;
     const match = /^\/reports\/([^/]+)\/(.+)$/.exec(urlPath);
-    if (urlPath !== "/api/reports" && !match) return false;
+    if (urlPath !== "/api/reports" && urlPath !== "/api/stale" && !match) return false;
     // Même garde que l'API : un autre site ne peut pas lire les versions (DNS rebinding).
     const refused = checkApiRequest(req);
     if (refused) sendJson(res, refused.status, { error: refused.message });
     else if (req.method !== "GET" && req.method !== "HEAD")
       sendJson(res, 405, { error: "Read only" });
+    else if (urlPath === "/api/stale") sendStale(res, url.searchParams.get("report"));
     else if (!match)
       sendJson(
         res,
@@ -181,8 +198,9 @@ export function startViewServer(input: ServerInput): Promise<http.Server> {
   }
 
   function answer(req: http.IncomingMessage, res: http.ServerResponse): void {
-    const urlPath = new URL(req.url ?? "/", "http://localhost").pathname;
-    if (history(req, res, urlPath) || input.handle?.(req, res)) return;
+    const url = new URL(req.url ?? "/", "http://localhost");
+    const urlPath = url.pathname;
+    if (history(req, res, url) || input.handle?.(req, res)) return;
     if (urlPath.startsWith("/atlas/")) {
       // Même garde que `/reports/` : ce sont les mêmes captures.
       const refused = checkApiRequest(req);
