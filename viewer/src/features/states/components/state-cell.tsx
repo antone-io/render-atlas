@@ -1,6 +1,7 @@
 import { useState, type FC } from "react";
 import type { StateKey, StateShot } from "@core/report/states-types";
 import { useCaptureMenu } from "@/components/capture-menu/capture-menu-context";
+import { StateIcon } from "@/components/state-icon/state-icon";
 import type { CaptureContext } from "@/libs/capture-context";
 import { imageUrl } from "../libs/image-url";
 import { fitCell, STATE_LABELS } from "../libs/states";
@@ -33,7 +34,8 @@ export const StateCell: FC<Props> = ({
   const onContextMenu = useCaptureMenu(context, title, pageId);
   const [loaded, setLoaded] = useState<{ width: number; height: number } | null>(null);
   const label = (
-    <span className="text-2xs text-fg-faint">
+    <span className="flex items-center gap-1.5 text-2xs text-fg-dim">
+      <StateIcon state={state} className="size-3 shrink-0" />
       {STATE_LABELS[state]}
       {shot.note && shot.file ? <span className="text-warning"> · {shot.note}</span> : null}
     </span>

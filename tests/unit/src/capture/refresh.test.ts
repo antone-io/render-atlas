@@ -246,6 +246,16 @@ describe("mergeRefresh", () => {
       ]);
     });
 
+    it("takes the text of the element again, with its new rest image", () => {
+      const old = item("k", "a", { rest: shot("r.png") }, { text: "minus" });
+      json(tmp.dir, "states.json", { items: [old], pages: [] });
+      json(from(), "summary.json", summaryOf([page("a", { states: note })]));
+      const states = { rest: shot("r.png"), checked: shot("c.png") };
+      json(from(), "states.json", { items: [item("k", "a", states, { text: "" })], pages: [] });
+      merge();
+      expect(read("states.json").items).toMatchObject([{ key: "k", text: "" }]);
+    });
+
     it("keeps the other states of the page, and every element of the other pages", () => {
       const other = item("k", "b", { rest: shot("b.png") }, { alsoOn: ["a"] });
       const mine = item("own", "a", {

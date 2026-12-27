@@ -131,8 +131,12 @@ describe("collectElements (real browser)", () => {
       <button class="c"><img alt="Avatar" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></button>
       <button class="d"><svg class="lucide lucide-ellipsis" width="16" height="16"></svg></button>
       <button class="e"><span data-icon="trash-2" style="display:inline-block;width:16px;height:16px"></span></button>
-      <div role="menuitemradio" class="row">Last 7 days <span role="radio" aria-checked="false" tabindex="0" style="display:inline-block;width:16px;height:16px;border:1px solid"></span></div>`);
-    const found = await page.evaluate(collectElements, ARGS);
+      <div role="menuitemradio" class="row">Last 7 days <span role="radio" aria-checked="false" tabindex="0" style="display:inline-block;width:16px;height:16px;border:1px solid"></span></div>
+      <span role="checkbox" aria-checked="false" tabindex="0" style="display:inline-block;width:16px;height:16px"><svg class="lucide lucide-minus" width="16" height="16"></svg></span>`);
+    const all = await page.evaluate(collectElements, ARGS);
+    // Le dessin d'une case (tiret, coche) n'est pas son nom.
+    expect(all.find((e) => e.label.includes("[checkbox]"))!.text).toBe("");
+    const found = all.filter((e) => !e.label.includes("[checkbox]"));
     const texts = found.map((e) => e.text);
     expect(texts).toEqual(
       expect.arrayContaining(["Close panel", "Settings", "Avatar", "ellipsis", "trash-2"]),

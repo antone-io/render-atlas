@@ -1,4 +1,4 @@
-# Tests - tests/unit/viewer (25 fichiers, 231 tests)
+# Tests - tests/unit/viewer (26 fichiers, 234 tests)
 
 Miroir de `viewer/src/` (galerie Next.js). Seules les fonctions pures (`libs/`) sont testées ici.
 
@@ -9,7 +9,7 @@ Miroir de `viewer/src/` (galerie Next.js). Seules les fonctions pures (`libs/`) 
 - `features/launcher/` : lanceur `render-atlas ui` (formulaire et sa mémoire, commande équivalente, log du run, personas, nom, « Whole app ») (6 fichiers, 59 tests)
 - `features/scenarios/` : erreurs d'étape, filtres, chiffres de l'en-tête, filtre « Account » (3 fichiers, 23 tests)
 - `features/states/` : chiffres de l'en-tête (1 fichier, 2 tests)
-- `libs/` : « Copy context », date, URLs du rapport et choix de la version, place du sous-menu, partagés par toutes les vues (8 fichiers, 52 tests)
+- `libs/` : « Copy context », date, URLs du rapport et choix de la version, place du sous-menu, titre des éléments, partagés par toutes les vues (9 fichiers, 55 tests)
 
 ```bash
 npx vitest run tests/unit/viewer

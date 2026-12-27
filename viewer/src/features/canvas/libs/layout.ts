@@ -12,6 +12,8 @@ import {
   stateContext,
   type CaptureContext,
 } from "../../../libs/capture-context.ts";
+import { elementTitle } from "../../../libs/element-label.ts";
+import type { StateKey } from "../../../../../src/report/states-types.ts";
 
 export type Size = { width: number; height: number };
 /** Taille CSS d'une image (`imageKey`), connue ou mesurée ; null si inconnue. */
@@ -143,6 +145,10 @@ export type CanvasLabel = {
   y: number;
   w: number;
   text: string;
+  /** Suite du libellé, en plus discret : texte de l'élément, nombre de captures. */
+  detail?: string;
+  /** État montré : son icône. */
+  state?: StateKey;
 };
 export type Rect = { x: number; y: number; w: number; h: number };
 export type CanvasSection = Rect & { route: string; routeKey: string; items: CanvasItem[] };
@@ -166,10 +172,12 @@ export const GAP = {
   /** Entre deux vues d'un bloc, et place du nom de la vue. */
   view: 120,
   viewLabel: 160,
+  /** Première vue d'un bloc : plus près du titre, qui parle d'elle. */
+  firstView: 120,
   block: 140,
   heading: 44,
   row: 64,
-  rowLabel: 20,
+  rowLabel: 28,
   shotLabel: 22,
   shot: 40,
   /** Entre deux éléments d'une même ligne. */
@@ -186,7 +194,7 @@ const FLOW_HEIGHT = 10_000;
 export const SECTION_PAD = 56;
 const MIN_COLUMN_WIDTH = 480;
 
-export const STATES: [string, string][] = [
+export const STATES: [StateKey, string][] = [
   ["rest", "Rest"],
   ["hover", "Hover"],
   ["focus", "Focus"],
@@ -302,8 +310,8 @@ function pageItem(col: Column, p: PageSource, sizeOf: SizeOf): Draft {
   };
 }
 
-type Cell = Draft & { label: string; source?: StateSource };
-type Row = { text: string; cells: Cell[] };
+type Cell = Draft & { label: string; state?: StateKey; source?: StateSource };
+type Row = { text: string; detail?: string; cells: Cell[] };
 
 function scenarioRows(col: Column, sizeOf: SizeOf): Row[] {
   return col.scenarios.map((sc) => {
@@ -350,6 +358,12 @@ function scenarioRows(col: Column, sizeOf: SizeOf): Row[] {
   });
 }
 
+/** Nom de l'élément, puis ce qui aide à le reconnaître. */
+function rowTitle(it: StateSource): Pick<Row, "text" | "detail"> {
+  const { name, detail } = elementTitle(it);
+  return { text: name, ...(detail ? { detail } : {}) };
+}
+
 function stateRows(col: Column, sizeOf: SizeOf): Row[] {
   return col.states.map((it) => {
     // Case sans image (« pas de changement ») : même taille que le repos.
@@ -358,7 +372,7 @@ function stateRows(col: Column, sizeOf: SizeOf): Row[] {
     const fallback = restSize ?? STATE_FALLBACK;
     const scale = stateScale(restSize);
     return {
-      text: it.text ? `${it.label} · “${it.text}”` : it.label,
+      ...rowTitle(it),
       cells: STATES.flatMap(([key, name]): Cell[] => {
         const s = it.states[key];
         if (!s) return [];
@@ -367,6 +381,7 @@ function stateRows(col: Column, sizeOf: SizeOf): Row[] {
         return [
           {
             label: name,
+            state: key,
             source: it,
             kind: "state",
             pageId: it.pageId,
@@ -431,7 +446,7 @@ function alsoRows(col: Column, sizeOf: SizeOf): Row[] {
       rest ?? { note: "Not captured" },
     );
     return {
-      text: it.text ? `${it.label} · “${it.text}”` : it.label,
+      ...rowTitle(it),
       cells: [
         {
           label: `Captured on ${on}`,
@@ -502,17 +517,17 @@ function flowPiece(col: Column, rows: Row[], max: number, also: boolean): Piece 
       y += lineH + GAP.row;
       lineH = 0;
     }
-    labels.push({ kind: "r", x: x0, y, w: unitW, text: row.text });
+    labels.push({ kind: "r", x: x0, y, w: unitW, text: row.text, detail: row.detail });
     let x = x0;
     let top = y + GAP.rowLabel + GAP.shotLabel;
     let maxH = 0;
-    for (const { label, source, ...draft } of row.cells) {
+    for (const { label, state, source, ...draft } of row.cells) {
       if (x > x0 && x + draft.w > x0 + unitW) {
         x = x0;
         top += maxH + GAP.shot + GAP.shotLabel;
         maxH = 0;
       }
-      labels.push({ kind: "s", x, y: top - 6, w: draft.w + GAP.shot - 8, text: label });
+      labels.push({ kind: "s", x, y: top - 6, w: draft.w + GAP.shot - 8, text: label, state });
       const item = place(col, draft, x, top);
       items.push(item);
       if (source) links.push({ item, source, also });
@@ -621,11 +636,11 @@ export function layoutSection(
   );
   for (const { heading, also, views } of blocks) {
     const count = views.reduce((n, v) => n + v.rows.length, 0);
-    labels.push({ kind: "h", x: x0, y, w: 0, text: `${heading} (${count})` });
+    labels.push({ kind: "h", x: x0, y, w: 0, text: heading, detail: String(count) });
     y += GAP.heading;
-    for (const v of views) {
+    for (const [i, v] of views.entries()) {
       const piece = flowPiece(v.col, v.rows, flowW, also);
-      if (named) y += GAP.viewLabel;
+      if (named) y += i ? GAP.viewLabel : GAP.firstView;
       // Plus haut : le nom du premier élément est lui aussi au-dessus de la bande.
       put(piece, x0, piece.width, 64);
       y += piece.height;

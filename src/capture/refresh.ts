@@ -122,6 +122,8 @@ function addVariants(
       ...before,
       ...(item.error ? { error: item.error } : {}),
       occurrences: item.occurrences,
+      // Son repos est repris aussi : le texte suit l'image.
+      text: item.text,
       states: { ...known.states, ...Object.fromEntries(shots) },
     });
   }

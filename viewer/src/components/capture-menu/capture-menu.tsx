@@ -7,22 +7,16 @@ import {
   Copy,
   Crosshair,
   ExternalLink,
-  Focus,
   Globe,
   Layers,
-  MessageSquare,
-  MousePointer2,
-  PanelTopOpen,
-  Pointer,
   RefreshCw,
-  SquareCheck,
   SquareStack,
   Trash2,
-  type LucideIcon,
 } from "lucide-react";
 import type { Removal } from "@core/report/shown";
 import { VARIANT_KEYS, type VariantKey } from "@core/report/states-types";
 import { useStale } from "@/components/stale/stale-context";
+import { StateIcon } from "@/components/state-icon/state-icon";
 import ContextMenu, { type ContextMenuItem } from "@/components/ui/context-menu";
 import { hasMoved, type Anchor } from "@/libs/anchor";
 import { copyText } from "@/libs/clipboard";
@@ -57,13 +51,13 @@ type Props = {
 const ICON = "w-3.5 h-3.5";
 
 /** Sous-menu « Variants » : états capturés pour cette page. */
-const VARIANTS: Array<{ label: string; icon: LucideIcon; key: VariantKey }> = [
-  { label: "Hover", icon: MousePointer2, key: "hover" },
-  { label: "Focus", icon: Focus, key: "focus" },
-  { label: "Active", icon: Pointer, key: "active" },
-  { label: "Checked", icon: SquareCheck, key: "checked" },
-  { label: "Open menus", icon: PanelTopOpen, key: "open" },
-  { label: "Tooltips", icon: MessageSquare, key: "tooltip" },
+const VARIANTS: Array<{ label: string; key: VariantKey }> = [
+  { label: "Hover", key: "hover" },
+  { label: "Focus", key: "focus" },
+  { label: "Active", key: "active" },
+  { label: "Checked", key: "checked" },
+  { label: "Open menus", key: "open" },
+  { label: "Tooltips", key: "tooltip" },
 ];
 
 /** Appelle `step` à chaque image d'écran. Rend l'arrêt. */
@@ -182,14 +176,14 @@ export const CaptureMenu: FC<Props> = ({ at, onClose, onRemove }) => {
         icon: <SquareStack className={ICON} />,
         disabled: busy,
         items: [
-          ...VARIANTS.flatMap(({ label, icon: Icon, key }): ContextMenuItem[] => {
+          ...VARIANTS.flatMap(({ label, key }): ContextMenuItem[] => {
             // « Checked » : pas de ligne quand la capture n'a vu aucune case.
             const own = pagesFor(shown, pages, key);
             if (!own.length) return [];
             const mark = shownMark(shown, own, key);
             const item: ContextMenuItem = {
               label: markLabel(label, mark, own.length),
-              icon: <Icon className={ICON} />,
+              icon: <StateIcon state={key} className={ICON} />,
               checked: mark.checked,
               // Cochée, même en partie : un clic retire ce qui est montré.
               onClick: () =>

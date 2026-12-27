@@ -279,7 +279,13 @@ describe("buildCanvas", () => {
     );
     expect(desktop![0]!.y).toBeGreaterThan(900);
     expect(phone![0]!.y).toBeGreaterThan(desktop!.at(-1)!.y);
-    expect(layout.labels.some((l) => l.text === "Interaction states (2)")).toBe(true);
+    expect(layout.labels).toContainEqual(
+      expect.objectContaining({ kind: "h", text: "Interaction states", detail: "2" }),
+    );
+    // Chaque image dit son état, avec son icône.
+    const shots = layout.labels.filter((l) => l.kind === "s");
+    expect(shots[0]).toMatchObject({ text: "Rest", state: "rest" });
+    expect(shots.every((l) => l.state)).toBe(true);
   });
 
   it("groups the routes by area of the site, single routes together", () => {
@@ -518,9 +524,11 @@ describe("also here: elements captured on another page", () => {
       label: "Nav",
       warnings: ["Also on: /a"],
     });
-    const texts = layout!.labels.map((l) => `${l.kind}:${l.text}`);
-    expect(texts).toContain("h:Also here (1)");
-    expect(texts).toContain("r:Nav · “Nav text”");
+    const texts = layout!.labels.map((l) =>
+      [`${l.kind}:${l.text}`, l.detail].filter(Boolean).join(" "),
+    );
+    expect(texts).toContain("h:Also here 1");
+    expect(texts).toContain("r:Nav “Nav text”");
     expect(texts).toContain("s:Captured on /b");
     // Une seule rangée : la route « zzz » n'a pas de colonne, l'original n'en a pas.
     expect(items.filter((i) => i.origin !== undefined)).toHaveLength(1);
@@ -551,8 +559,8 @@ describe("also here: elements captured on another page", () => {
     expect(rows.map((i) => i.context.label)).toEqual(["First", "Second"]);
     expect(rows[0]!.y).toBeGreaterThan(own.y);
     expect(rows[1]!.x).toBeGreaterThan(rows[0]!.x);
-    const heads = layout!.labels.filter((l) => l.kind === "h").map((l) => l.text);
-    expect(heads).toEqual(["Interaction states (1)", "Also here (3)", "Interaction states (3)"]);
+    const heads = layout!.labels.filter((l) => l.kind === "h").map((l) => `${l.text} ${l.detail}`);
+    expect(heads).toEqual(["Interaction states 1", "Also here 3", "Interaction states 3"]);
   });
 
   it("shows the block alone under the page when the column has no states", () => {
@@ -563,7 +571,9 @@ describe("also here: elements captured on another page", () => {
     );
     expect(res.items.map((i) => i.title)).toEqual(["/comments", "Nav · Also here"]);
     expect(res.items[1]!.y).toBe(900 + GAP.block + GAP.heading + GAP.rowLabel + GAP.shotLabel);
-    expect(res.labels.filter((l) => l.kind === "h").map((l) => l.text)).toEqual(["Also here (1)"]);
+    expect(res.labels.filter((l) => l.kind === "h")).toMatchObject([
+      { text: "Also here", detail: "1" },
+    ]);
   });
 });
 

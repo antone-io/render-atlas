@@ -181,7 +181,8 @@ export function collectElements({
       (toggle(el) ? "" : clean((el as HTMLInputElement).value)) ||
       clean([...((el as HTMLInputElement).labels ?? [])].map((l) => l.innerText).join(" ")) ||
       clean(el.querySelector("img[alt]")?.getAttribute("alt")) ||
-      iconOf(el) ||
+      // La coche ou le tiret d'une case est son dessin, pas son nom.
+      (el.matches("[role=checkbox], [role=radio], [role=switch]") ? "" : iconOf(el)) ||
       // Radio ou case sans nom (cercle seul) : texte de la ligne qui la porte.
       clean(
         (

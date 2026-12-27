@@ -1,5 +1,6 @@
 import { memo } from "react";
 import { useStale } from "@/components/stale/stale-context";
+import { StateIcon } from "@/components/state-icon/state-icon";
 import type { CanvasItem, CanvasLayout, CanvasSection } from "../libs/layout";
 import { badgeSize, checkPlace, isShown, LABEL_HEIGHT, overlaps, type Cull } from "../libs/view";
 import styles from "../canvas.module.css";
@@ -95,7 +96,9 @@ export const CanvasWorld = memo<Props>(function CanvasWorld({
           className={`${styles.label} ${styles[l.kind]}`}
           style={{ left: l.x, top: l.y, ["--w" as string]: l.w }}
         >
+          {l.state && <StateIcon state={l.state} className={styles.icon} />}
           {l.text}
+          {l.detail && <span className={styles.detail}>{l.detail}</span>}
         </div>
       ))}
     </>

@@ -163,9 +163,9 @@
   color: var(--color-fg, oklch(96.12% 0 0));
 }
 .h {
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 600;
-  color: var(--color-fg-dim, oklch(76.99% 0 0));
+  color: var(--color-fg, oklch(96.12% 0 0));
 }
 .v {
   font-size: 12px;
@@ -173,12 +173,28 @@
   color: var(--color-brand-light, #a391ff);
 }
 .r {
-  font-size: 12px;
-  color: var(--color-fg-dim, oklch(76.99% 0 0));
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-fg, oklch(96.12% 0 0));
 }
 .s {
   font-size: 11px;
+  font-weight: 500;
+  color: var(--color-fg-dim, oklch(76.99% 0 0));
+}
+/* Suite d'un libellé : lue après le nom, donc plus discrète. */
+.detail {
+  margin-left: 8px;
+  font-size: 12px;
+  font-weight: 400;
   color: var(--color-fg-faint, oklch(65% 0 0));
+}
+.icon {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 5px;
+  vertical-align: -2px;
 }
 .zs .s,
 .zr .r,
