@@ -8,6 +8,7 @@ import { chromium } from "playwright";
 
 import { DEFAULT_SCREENSHOT } from "../../../../src/config/screenshot.js";
 import type { Job } from "../../../../src/capture/jobs.js";
+import { mockLayer } from "../../../../src/capture/mocks/install.js";
 import { capturePage, firstLines, isWatched } from "../../../../src/capture/page.js";
 
 describe("isWatched", () => {
@@ -160,6 +161,125 @@ describe("capturePage (real browser)", () => {
         ignoreErrors: ["another error"],
       });
       expect(strict.warnings).toEqual(["JS error: known: socket closed"]);
+    } finally {
+      await browser.close();
+      rmSync(outDir, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  it("opens the page with the mocks of the route and warns about the unused ones", async (ctx) => {
+    const browser = await chromium.launch().catch(() => null);
+    if (!browser) return ctx.skip();
+    const outDir = mkdtempSync(path.join(tmpdir(), "atlas-mock-page-"));
+    try {
+      const context = await browser.newContext({ viewport: { width: 400, height: 300 } });
+      await context.route("http://app.localhost/**", (route) =>
+        route.fulfill({
+          contentType: "text/html",
+          body: `<p id="name">Enough text for a page that is not empty.</p>
+            <script>fetch("/api/invite").then((r) => r.json()).then((d) => { document.querySelector("#name").textContent = "Invited to the workspace " + d.team; })</script>`,
+        }),
+      );
+      const job: Job = {
+        route: "/invite/[token]",
+        routeKey: "invite/_token_",
+        locale: "default",
+        viewport: "desktop",
+        guest: false,
+        url: "http://app.localhost/invite/demo",
+      };
+      let text = "";
+      const result = await capturePage(context, job, outDir, {
+        loadingSelector: "",
+        requests: [],
+        ignoreLoaders: true,
+        scale: 1,
+        mocks: {
+          layer: mockLayer({ "GET /api/invite": { team: "Acme" }, GetTypo: { data: {} } }),
+          data: {},
+        },
+        afterCapture: async (page) => {
+          text = (await page.textContent("#name")) ?? "";
+          return {};
+        },
+      });
+      expect(text).toBe("Invited to the workspace Acme");
+      expect(result).toMatchObject({
+        ok: true,
+        mocks: ["GET /api/invite"],
+        warnings: ["mock never called: GetTypo"],
+      });
+    } finally {
+      await browser.close();
+      rmSync(outDir, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  it("waits for a main area still empty under the header, then says it is loading", async (ctx) => {
+    const browser = await chromium.launch().catch(() => null);
+    if (!browser) return ctx.skip();
+    const outDir = mkdtempSync(path.join(tmpdir(), "atlas-empty-main-"));
+    try {
+      const context = await browser.newContext({ viewport: { width: 400, height: 300 } });
+      // Coque de l'app : l'en-tête est dans le premier `<main>`, la page dans le second.
+      const shell = (script: string) =>
+        `<main><div>Header of the app, with enough text</div><main id="page" aria-busy="true"></main></main>
+         <script>${script}</script>`;
+      const pages: Record<string, string> = {
+        "/slow": shell(
+          `setTimeout(() => { document.querySelector("#page").textContent = "Content"; }, 2500)`,
+        ),
+        "/image": shell(
+          `document.querySelector("#page").innerHTML = "<svg width='40' height='40'></svg>"`,
+        ),
+        "/empty": shell(""),
+      };
+      await context.route("http://app.localhost/**", (route) =>
+        route.fulfill({
+          contentType: "text/html",
+          body: pages[new URL(route.request().url()).pathname],
+        }),
+      );
+      let text = "";
+      const take = (name: string, ignoreLoaders = false) =>
+        capturePage(
+          context,
+          {
+            route: `/${name}`,
+            routeKey: name,
+            locale: "default",
+            viewport: "desktop",
+            guest: false,
+            url: `http://app.localhost/${name}`,
+          },
+          outDir,
+          {
+            loadingSelector: "",
+            requests: [],
+            ignoreLoaders,
+            scale: 1,
+            screenshot: { ...DEFAULT_SCREENSHOT, timeoutMs: 4000 },
+            afterCapture: async (page) => {
+              text = (await page.textContent("#page")) ?? "";
+              return {};
+            },
+          },
+        );
+      const slow = await take("slow");
+      expect(slow).toMatchObject({ ok: true, loading: false, warnings: [] });
+      expect(text).toBe("Content");
+      expect(await take("image")).toMatchObject({ ok: true, warnings: [] });
+      expect(await take("empty")).toMatchObject({
+        ok: false,
+        loading: true,
+        warnings: ["main content still empty"],
+      });
+      // `demoLoaders` : pas de contrôle.
+      expect(await take("empty", true)).toMatchObject({ ok: true, loading: false });
+      // Même fichier, autre date : la galerie ouverte recharge l'image.
+      const again = await take("slow");
+      expect(again.file).toBe(slow.file);
+      expect(Date.parse(again.capturedAt!)).toBeGreaterThan(Date.parse(slow.capturedAt!));
     } finally {
       await browser.close();
       rmSync(outDir, { recursive: true, force: true });

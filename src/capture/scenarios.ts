@@ -11,6 +11,7 @@ import type {
 } from "../report/scenarios-types.js";
 import type { ScenariosNote } from "../report/types.js";
 import { personaDir, type Job } from "./jobs.js";
+import { installMocks, mockLayer, mockWarnings, type PageMocks } from "./mocks/install.js";
 import { checkUrl, stepErrors, watchErrors } from "./scenarios/errors.js";
 import { installWriteGuard } from "./scenarios/guard.js";
 import { validateScenario, type Messages } from "./scenarios/registry.js";
@@ -19,6 +20,8 @@ import { runStep, stepLabel } from "./scenarios/steps.js";
 export type ScenariosSettings = {
   config: ResolvedConfig;
   reload: () => Promise<void>;
+  /** Réponses simulées de la route (config `mocks`), complétées par celles de chaque scénario. */
+  mocks?: PageMocks;
   /** Étape en cours, pour le log en direct. */
   progress?: (message: string) => void;
 };
@@ -56,13 +59,14 @@ export async function captureScenarios(
   outDir: string,
   settings: ScenariosSettings,
 ): Promise<ScenariosNote | null> {
-  const { config, reload } = settings;
+  const { config, reload, mocks: routeMocks } = settings;
   const scenarios = config.scenarios[job.route] ?? [];
   if (!scenarios.length) return null;
   const started = Date.now();
   const messages = await loadMessages(config, job.locale);
   const dir = path.join("scenarios", ...personaDir(job), job.locale, job.viewport, job.routeKey);
   const blocked: string[] = [];
+  const say = settings.progress ?? (() => undefined);
   const removeGuard = await installWriteGuard(page, blocked, config.allowWrites);
   const watch = watchErrors(page);
   const note = { scenarios: scenarios.length, ok: 0, captures: 0, blocked: 0, ms: 0 };
@@ -92,61 +96,79 @@ export async function captureScenarios(
         continue;
       }
       const blockedBefore = blocked.length;
+      const own = mockLayer(scenario.mocks);
+      const shared = mockLayer(routeMocks?.layer.mocks);
+      const removeMocks = await installMocks(
+        page,
+        [own, shared],
+        { data: routeMocks?.data ?? {}, allowedHosts: config.allowedHosts },
+        { blocked, allowWrites: config.allowWrites },
+      );
       try {
-        await reload();
-        const viewport = page.viewportSize();
-        if (viewport) await page.mouse.move(viewport.width - 1, viewport.height - 1);
-      } catch (error) {
-        entry.error = `reload: ${firstLine(error)}`;
-        continue;
-      }
-      const startUrl = page.url();
-      const navigate = scenario.navigate === true;
-      const ctx = { page, messages, outDir, dir, scenario, config, locale: job.locale };
-      // Erreurs du rechargement : elles appartiennent à la page, pas à une étape.
-      await watch.take();
-      let failed = false;
-      const say = settings.progress ?? (() => undefined);
-      for (const [i, step] of scenario.steps.entries()) {
-        const record: ScenarioStepRecord = {
-          action: step.action,
-          label: stepLabel(step),
-          status: "ok",
-        };
-        if (step.action === "capture") record.name = step.name;
-        entry.steps.push(record);
-        if (failed) {
-          record.status = "skipped";
+        try {
+          await reload();
+          const viewport = page.viewportSize();
+          if (viewport) await page.mouse.move(viewport.width - 1, viewport.height - 1);
+        } catch (error) {
+          entry.error = `reload: ${firstLine(error)}`;
           continue;
         }
-        const before = page.url();
-        const blockedAtStart = blocked.length;
-        try {
-          Object.assign(record, await runStep(ctx, step));
-          const url = checkUrl({
-            startUrl,
-            before,
-            after: page.url(),
-            navigate,
-            allowedHosts: config.allowedHosts,
-          });
-          if (url) record.url = url;
-          if (record.file) note.captures++;
-        } catch (error) {
-          failed = true;
-          record.status = "failed";
-          record.reason = firstLine(error).slice(0, 200);
+        const startUrl = page.url();
+        const navigate = scenario.navigate === true;
+        const ctx = { page, messages, outDir, dir, scenario, config, locale: job.locale };
+        // Erreurs du rechargement : elles appartiennent à la page, pas à une étape.
+        await watch.take();
+        let failed = false;
+        for (const [i, step] of scenario.steps.entries()) {
+          const record: ScenarioStepRecord = {
+            action: step.action,
+            label: stepLabel(step),
+            status: "ok",
+          };
+          if (step.action === "capture") record.name = step.name;
+          entry.steps.push(record);
+          if (failed) {
+            record.status = "skipped";
+            continue;
+          }
+          const before = page.url();
+          const blockedAtStart = blocked.length;
+          try {
+            Object.assign(record, await runStep(ctx, step));
+            const url = checkUrl({
+              startUrl,
+              before,
+              after: page.url(),
+              navigate,
+              allowedHosts: config.allowedHosts,
+            });
+            if (url) record.url = url;
+            if (record.file) note.captures++;
+          } catch (error) {
+            failed = true;
+            record.status = "failed";
+            record.reason = firstLine(error).slice(0, 200);
+          }
+          const errors = stepErrors(await watch.take(), blocked.length > blockedAtStart);
+          if (errors.length) record.errors = errors;
+          say(
+            `scenario "${entry.name}" ${i + 1}/${scenario.steps.length} ${record.status === "ok" ? "✓" : "✗"} ${record.label}${record.reason ? ` (${record.reason})` : ""}`,
+          );
         }
-        const errors = stepErrors(await watch.take(), blocked.length > blockedAtStart);
-        if (errors.length) record.errors = errors;
-        say(
-          `scenario "${entry.name}" ${i + 1}/${scenario.steps.length} ${record.status === "ok" ? "✓" : "✗"} ${record.label}${record.reason ? ` (${record.reason})` : ""}`,
-        );
+        entry.blocked = [...new Set(blocked.slice(blockedBefore))];
+        entry.status = failed ? "failed" : "ok";
+        if (!failed) note.ok++;
+        entry.ms = Date.now() - scenarioStarted;
+      } finally {
+        await removeMocks();
+        const answered = [...new Set([...own.answered, ...shared.answered])];
+        // Une réponse de la route appelée ici compte pour la page ; jamais appelée : la page le dit.
+        for (const name of shared.called) routeMocks?.layer.called.add(name);
+        const warnings = [...mockWarnings(own), ...shared.problems];
+        if (answered.length) entry.mocks = answered;
+        if (warnings.length) entry.warnings = warnings;
+        for (const warning of warnings) say(`scenario "${entry.name}" ⚠ ${warning}`);
       }
-      entry.blocked = [...new Set(blocked.slice(blockedBefore))];
-      entry.status = failed ? "failed" : "ok";
-      if (!failed) note.ok++;
-      entry.ms = Date.now() - scenarioStarted;
     }
   } finally {
     watch.stop();

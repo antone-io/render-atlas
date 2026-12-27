@@ -25,7 +25,8 @@ export function graphqlOperations(body: string | null | undefined): GraphqlOpera
       .trim();
     return {
       name: typeof op?.operationName === "string" ? op.operationName : "?",
-      mutation: /^mutation\b/.test(query),
+      // Un fragment peut précéder l'opération : `mutation` est cherchée après chaque définition.
+      mutation: /(?:^|\})\s*mutation\b/.test(query),
     };
   });
 }

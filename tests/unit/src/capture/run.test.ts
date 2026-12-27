@@ -7,8 +7,10 @@ import { personaDir, type Job } from "../../../../src/capture/jobs.js";
 import type { CaptureOptions } from "../../../../src/capture/options.js";
 import { runCapture } from "../../../../src/capture/run.js";
 import type { AtlasConfig, Persona, Session } from "../../../../src/config/types.js";
+import type { SourcesJson } from "../../../../src/report/sources-types.js";
 import type { PageResult, Summary } from "../../../../src/report/types.js";
 import { findLatestReport } from "../../../../src/server/reports.js";
+import { stalePages } from "../../../../src/sources/stale.js";
 import { makeConfig, makeTempDir, writeFile } from "../../helpers.js";
 
 // Pas de vrai navigateur : chaque capture est notée dans `events`, dans l'ordre.
@@ -181,6 +183,18 @@ describe("runCapture with screenshotRoutes", () => {
     await runCapture(config, options([]), (line) => lines.push(line));
     expect(lines.filter((l) => l.includes("screenshotRoutes"))).toEqual([
       '[render-atlas] ⚠ screenshotRoutes["/abuot"] matches no route',
+    ]);
+  });
+});
+
+describe("runCapture with mocks", () => {
+  it("warns about a key that matches no route", async () => {
+    const mocks = { GetSite: { data: {} } };
+    const lines: string[] = [];
+    const config = setup({ mocks: { "/": mocks, "/lgoin": mocks } });
+    await runCapture(config, options([]), (line) => lines.push(line));
+    expect(lines.filter((l) => l.includes("mocks"))).toEqual([
+      '[render-atlas] ⚠ mocks["/lgoin"] matches no route',
     ]);
   });
 });
@@ -383,5 +397,39 @@ describe("runCapture: retry", () => {
       [path.join("default", "desktop", "a.png"), true, ["JS error: first"]],
       [path.join("default", "desktop", "b.png"), true, []],
     ]);
+  });
+});
+
+describe("runCapture sources", () => {
+  const sourcesOf = (outDir: string) =>
+    JSON.parse(readFileSync(path.join(outDir, "sources.json"), "utf8")) as SourcesJson;
+
+  it("writes the code of each page as it was before its capture", async () => {
+    const { dir: root, cleanup } = makeTempDir();
+    temps.push(cleanup);
+    writeFile(root, "src/app/page.tsx", "before");
+    const config = { ...setup({ routes: [{ path: "/" }], guestRoutes: [] }), root };
+    // Fichier changé pendant la capture : l'image peut être l'ancienne, la page sera obsolète.
+    onCapture = async () => void writeFile(root, "src/app/page.tsx", "after");
+    const { outDir } = await runCapture(config, options([]), () => undefined);
+    const json = sourcesOf(outDir);
+    expect(json).toMatchObject({ version: 1, appDir: "src/app", sets: [[0]] });
+    expect(Object.keys(json.pages)).toEqual(["default/desktop/index"]);
+    expect(path.resolve(outDir, json.root)).toBe(root);
+    expect(stalePages(outDir)).toEqual(["default/desktop/index"]);
+  });
+
+  it("writes no sources.json when no page has a known source, or when it is off", async () => {
+    const plain = await runCapture(setup(), options([]), () => undefined);
+    expect(existsSync(path.join(plain.outDir, "sources.json"))).toBe(false);
+    const { dir: root, cleanup } = makeTempDir();
+    temps.push(cleanup);
+    writeFile(root, "src/app/page.tsx", "x");
+    const off = await runCapture(
+      { ...setup({ sources: false }), root },
+      options([]),
+      () => undefined,
+    );
+    expect(existsSync(path.join(off.outDir, "sources.json"))).toBe(false);
   });
 });

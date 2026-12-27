@@ -23,6 +23,7 @@ describe("resolveConfig", () => {
       demoLoaders: [],
       requests: [],
       statesFrames: false,
+      mocks: {},
       root: "/project",
       file,
     });
@@ -107,6 +108,15 @@ describe("findConfigFile", () => {
   });
 });
 
+describe("resolveConfig mocks", () => {
+  it("stops on a mock that is badly shaped", () => {
+    const mocks = { "/invite/[token]": { GetInvitation: { invitation: null } } };
+    expect(() =>
+      resolveConfig({ baseUrl: "http://app.localhost", routes: [], mocks }, "/project/a.mjs"),
+    ).toThrow('Config: `mocks["/invite/[token]"]`: mock "GetInvitation": a GraphQL response needs');
+  });
+});
+
 describe("resolveConfig personas", () => {
   const file = "/project/render-atlas.config.mjs";
   const resolve = (personas: unknown) =>
@@ -127,5 +137,28 @@ describe("resolveConfig personas", () => {
     expect(() => resolve([{ id: "a b" }])).toThrow("kebab-case");
     expect(() => resolve([{}])).toThrow("kebab-case");
     expect(() => resolve([{ id: "free" }, { id: "free" }])).toThrow('persona "free" is listed twice');
+  });
+});
+
+describe("resolveConfig sources", () => {
+  const resolve = (sources: unknown) =>
+    resolveConfig(
+      { baseUrl: "http://app.localhost", routes: [], sources } as AtlasConfig,
+      "/project/a.mjs",
+    ).sources;
+
+  it("tracks the code by default, and can be turned off", () => {
+    expect(resolve(undefined)).toEqual({});
+    expect(resolve(false)).toBe(false);
+    expect(resolve({ appDir: "web/app", include: ["content"] })).toEqual({
+      appDir: "web/app",
+      include: ["content"],
+    });
+  });
+
+  it("stops on a bad value", () => {
+    expect(() => resolve("src")).toThrow("`sources` must be an object or false");
+    expect(() => resolve({ appDir: 1 })).toThrow("`sources.appDir` must be a path");
+    expect(() => resolve({ include: "content" })).toThrow("sources.include");
   });
 });

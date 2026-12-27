@@ -1,5 +1,7 @@
 import type { Page } from "playwright";
 
+import type { Mocks } from "../mocks/types.js";
+
 /**
  * Texte d'une cible : chaîne exacte, RegExp, ou clé de traduction `{ t: "common.select" }`
  * lue dans les messages de la langue (config `messages`).
@@ -70,5 +72,10 @@ export type Scenario = {
    * Défaut : false (tout changement d'URL fait échouer le scénario). L'hôte reste local.
    */
   navigate?: boolean;
+  /**
+   * Réponses simulées, en place avant le rechargement qui ouvre le scénario, retirées à la fin.
+   * Elles s'ajoutent à celles de la route (`mocks` de la config) et gagnent sur elles.
+   */
+  mocks?: Mocks;
   steps: ScenarioStep[];
 };

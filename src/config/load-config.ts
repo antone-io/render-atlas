@@ -2,8 +2,9 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { checkMocks } from "../capture/mocks/registry.js";
 import { checkDefaults, checkScreenshot, checkScreenshotRoutes, checkTextList } from "./screenshot.js";
-import type { AtlasConfig, Persona, Viewport } from "./types.js";
+import type { AtlasConfig, Persona, SourcesSettings, Viewport } from "./types.js";
 
 export const CONFIG_FILES = [
   "render-atlas.config.mjs",
@@ -58,6 +59,18 @@ function checkPersonas(value: unknown): Persona[] {
   return value as Persona[];
 }
 
+/** `sources` : `false`, ou un dossier `app/` et une liste de chemins. */
+function checkSources(value: unknown): SourcesSettings | false {
+  if (value === undefined) return {};
+  if (value === false) return false;
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    throw new Error("Config: `sources` must be an object or false");
+  const { appDir, include } = value as SourcesSettings;
+  if (appDir !== undefined && typeof appDir !== "string")
+    throw new Error("Config: `sources.appDir` must be a path");
+  return { ...(appDir ? { appDir } : {}), include: checkTextList(include, "sources.include") };
+}
+
 /** Vérifie la config et pose les valeurs par défaut. */
 export function resolveConfig(config: AtlasConfig, file: string): ResolvedConfig {
   if (!config || typeof config !== "object") throw new Error("Config must export an object");
@@ -84,8 +97,10 @@ export function resolveConfig(config: AtlasConfig, file: string): ResolvedConfig
     ignoreErrors: checkTextList(config.ignoreErrors, "ignoreErrors"),
     componentAttribute: config.componentAttribute ?? "data-component",
     scenarios: config.scenarios ?? {},
+    mocks: checkMocks(config.mocks),
     allowWrites: config.allowWrites ?? [],
     statesFrames: config.statesFrames ?? false,
+    sources: checkSources(config.sources),
     personas: checkPersonas(config.personas),
     defaults: checkDefaults(config.defaults),
     screenshot: checkScreenshot(config.screenshot),

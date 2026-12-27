@@ -14,6 +14,8 @@ export type ScenarioStepRecord = {
   name?: string;
   /** Chemin du PNG, relatif au dossier du rapport. */
   file?: string;
+  /** Date de l'image : un scénario rejoué pendant la même capture réécrit le même fichier. */
+  capturedAt?: string;
   /** Taille CSS de la capture (pixels du PNG / densité). */
   width?: number;
   height?: number;
@@ -39,6 +41,10 @@ export type ScenarioRecord = {
   steps: ScenarioStepRecord[];
   /** Écritures bloquées par la garde (sans doublon) : `mutation DeleteSite`, `POST /api/sites`. */
   blocked: string[];
+  /** Réponses simulées reçues pendant le scénario (route comprise) ; absent sans elles. */
+  mocks?: string[];
+  /** Réponse simulée jamais appelée ou en échec : la capture peut manquer sa donnée. */
+  warnings?: string[];
   /** Scénario invalide ou page non rechargée : aucune étape jouée. */
   error?: string;
   ms?: number;

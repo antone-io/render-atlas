@@ -30,7 +30,7 @@ export type StepContext = {
   locale: string;
 };
 
-export type StepOutcome = { file?: string; width?: number; height?: number };
+export type StepOutcome = { file?: string; capturedAt?: string; width?: number; height?: number };
 
 /** Locator Playwright d'une cible (premier élément visible, ou `nth`). */
 export function locate(page: Page, target: ScenarioTarget, messages: Messages): Locator {
@@ -265,9 +265,10 @@ export async function runStep(ctx: StepContext, step: ScenarioStep): Promise<Ste
       // Taille CSS : la galerie et le canevas affichent la capture sans la déformer.
       const scale = await page.evaluate(() => window.devicePixelRatio).catch(() => 1);
       const size = readPngSize(path.join(ctx.outDir, file));
+      const shot = { file, capturedAt: new Date().toISOString() };
       return size
-        ? { file, width: Math.round(size.width / scale), height: Math.round(size.height / scale) }
-        : { file };
+        ? { ...shot, width: Math.round(size.width / scale), height: Math.round(size.height / scale) }
+        : shot;
     }
     default:
       throw new Error(`unknown action: ${(step as { action: string }).action}`);

@@ -1,0 +1,319 @@
+import { existsSync, readFileSync, rmdirSync } from "node:fs";
+import path from "node:path";
+
+import type { ResolvedConfig } from "../config/load-config.js";
+import { recoverReport, writeJson } from "../report/read-report.js";
+import type { ScenariosReport } from "../report/scenarios-types.js";
+import { pageId, type SourcesJson } from "../report/sources-types.js";
+import type { StatesItem, StatesJson } from "../report/states-types.js";
+import type { PageResult, Summary } from "../report/types.js";
+import { writeReportPages } from "../report/write-pages.js";
+import { fromSourcesJson, toSourcesJson } from "../sources/fingerprint.js";
+import { readSources, SOURCES_FILE, stalePages } from "../sources/stale.js";
+import type { Job } from "./jobs.js";
+import { captureOptions, type CaptureOptions } from "./options.js";
+import { runCapture, type Logger, type Selection } from "./run.js";
+import { itemId } from "./states/store.js";
+
+/** Dossier des pages refaites, dans le rapport. `_` : ne peut pas être une persona. */
+export const REFRESH_DIR = "_refresh";
+
+export type RefreshResult = {
+  /** Pages mises à jour. */
+  refreshed: string[];
+  /** Pages non refaites, avec la raison : leur image d'avant reste. */
+  kept: Array<{ id: string; reason: string }>;
+};
+
+const readJson = <T>(file: string): T | null =>
+  existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as T) : null;
+
+/** Page d'un élément ou d'un scénario : `routeKey` est dans `page` pour un état. */
+const pageOf = (item: Pick<StatesItem, "persona" | "locale" | "viewport" | "page">) =>
+  pageId({ ...item, routeKey: item.page.routeKey });
+
+/**
+ * Pages choisies → captures : même URL, langue, écran et compte. L'adresse de l'app est celle de la
+ * config d'aujourd'hui (le port a pu changer).
+ */
+export function refreshJobs(
+  summary: Summary,
+  ids: string[],
+  config: Pick<ResolvedConfig, "baseUrl" | "guestRoutes" | "viewports" | "personas">,
+): { jobs: Job[]; kept: RefreshResult["kept"] } {
+  const byId = new Map(summary.results.map((r) => [pageId(r), r]));
+  const jobs: Job[] = [];
+  const kept: RefreshResult["kept"] = [];
+  for (const id of new Set(ids)) {
+    const r = byId.get(id);
+    if (!r) throw new Error(`Unknown page in this report: ${id}`);
+    const persona = config.personas.some((p) => p.id === r.persona);
+    const reason = !config.viewports[r.viewport]
+      ? `viewport "${r.viewport}" is not in the config`
+      : r.persona && !persona
+        ? `persona "${r.persona}" is not in the config`
+        : !r.persona && config.personas.length
+          ? "captured without persona, and the config now has some"
+          : null;
+    if (reason) {
+      kept.push({ id, reason });
+      continue;
+    }
+    jobs.push({
+      route: r.route,
+      routeKey: r.routeKey,
+      locale: r.locale,
+      viewport: r.viewport,
+      guest: config.guestRoutes.includes(r.route),
+      url: r.url.startsWith(summary.baseUrl)
+        ? config.baseUrl + r.url.slice(summary.baseUrl.length)
+        : r.url,
+      ...(r.persona ? { persona: r.persona } : {}),
+    });
+  }
+  return { jobs, kept };
+}
+
+/** Éléments des pages gardées, sans mention des pages refaites (elles la remettront). */
+function otherStates(states: StatesJson | null, redone: Set<string>): StatesItem[] {
+  return (states?.items ?? [])
+    .filter((item) => !redone.has(pageOf(item)))
+    .map((item) => ({
+      ...item,
+      alsoOn: (item.alsoOn ?? []).filter((routeKey) => !redone.has(pageId({ ...item, routeKey }))),
+    }));
+}
+
+/** Une bonne image n'est pas remplacée par celle d'un site arrêté ou en erreur. */
+function refusal(next: PageResult, before: PageResult): string | null {
+  if (!next.file) return next.error ?? "no image";
+  if (next.ok || !before.ok) return null;
+  // Le code HTTP d'abord : une erreur du site laisse aussi une page vide.
+  if (next.status && next.status >= 400) return `HTTP ${next.status}`;
+  return next.warnings?.[0] ?? (next.loading ? "loading still visible" : `HTTP ${next.status}`);
+}
+
+/**
+ * Met les pages refaites dans le rapport. Leurs images restent dans `_refresh/<date>/` et les
+ * anciennes ne bougent pas : seules les données changent de fichier. Un nouveau chemin évite aussi
+ * au navigateur de montrer l'ancienne image, déjà chargée.
+ * `done` : pages déjà mises, laissées telles quelles. `live` : données d'une capture en cours, dont
+ * les fichiers ne sont pas encore écrits.
+ */
+export function mergeRefresh(
+  target: string,
+  from: string,
+  done: ReadonlySet<string> = new Set(),
+  live?: Record<string, unknown>,
+): RefreshResult {
+  const nextJson = <T>(name: string) =>
+    live ? ((live[name] ?? null) as T | null) : readJson<T>(path.join(from, name));
+  const next = nextJson<Summary>("summary.json");
+  const summary = readJson<Summary>(path.join(target, "summary.json"));
+  if (!next || !summary) return { refreshed: [], kept: [] };
+  const moved = (file: string) => path.join(path.relative(target, from), file);
+  const at = new Date().toISOString();
+  const kept: RefreshResult["kept"] = [];
+  const fresh = new Map(
+    next.results.flatMap((r) => (done.has(pageId(r)) ? [] : [[pageId(r), r] as const])),
+  );
+  const redone = new Set<string>();
+  summary.results = summary.results.map((before) => {
+    const id = pageId(before);
+    const r = fresh.get(id);
+    if (!r) return before;
+    const reason = refusal(r, before);
+    if (reason) {
+      kept.push({ id, reason });
+      return before;
+    }
+    redone.add(id);
+    return { ...r, file: moved(r.file!), refreshedAt: at };
+  });
+  const loading = summary.results.filter((r) => r.loading).length;
+  const failed = summary.results.filter((r) => !r.ok && !r.loading).length;
+  const ok = summary.results.length - failed - loading;
+  summary.counts = { ...summary.counts, ok, failed, loading };
+
+  const oldStates = readJson<StatesJson>(path.join(target, "states.json"));
+  const newStates = nextJson<StatesJson>("states.json");
+  if (newStates) {
+    const items = new Map(otherStates(oldStates, redone).map((item) => [itemId(item), item]));
+    for (const item of newStates.items) {
+      const id = itemId(item);
+      const known = items.get(id);
+      if (!redone.has(pageOf(item))) {
+        // Élément d'une autre page, vu de nouveau ici.
+        if (known) known.alsoOn = [...new Set([...known.alsoOn, ...item.alsoOn])];
+        continue;
+      }
+      const states = Object.fromEntries(
+        Object.entries(item.states).map(([key, shot]) => [
+          key,
+          shot?.file ? { ...shot, file: moved(shot.file) } : shot,
+        ]),
+      );
+      const also = known ? [...known.alsoOn, known.page.routeKey] : [];
+      items.set(id, { ...item, states, alsoOn: [...new Set([...item.alsoOn, ...also])] });
+    }
+    const pages = [
+      ...(oldStates?.pages ?? []).filter((p) => !redone.has(pageId(p))),
+      ...newStates.pages.filter((p) => redone.has(pageId(p))),
+    ];
+    writeJson(path.join(target, "states.json"), { items: [...items.values()], pages });
+  }
+
+  const newScenarios = nextJson<ScenariosReport>("scenarios.json");
+  if (newScenarios) {
+    const old = readJson<ScenariosReport>(path.join(target, "scenarios.json"));
+    const scenarios = [
+      ...(old?.scenarios ?? []).filter((s) => !redone.has(pageId(s))),
+      ...newScenarios.scenarios
+        .filter((s) => redone.has(pageId(s)))
+        .map((s) => ({
+          ...s,
+          steps: s.steps.map((st) => (st.file ? { ...st, file: moved(st.file) } : st)),
+        })),
+    ];
+    writeJson(path.join(target, "scenarios.json"), { version: 1, scenarios });
+  }
+
+  const newSources = live ? nextJson<SourcesJson>(SOURCES_FILE) : readSources(from);
+  const oldSources = readSources(target);
+  const base = oldSources ?? newSources;
+  if (base) {
+    const pages = oldSources ? fromSourcesJson(oldSources) : new Map();
+    const recent = newSources ? fromSourcesJson(newSources) : new Map();
+    for (const id of redone) {
+      const own = recent.get(id);
+      if (own) pages.set(id, own);
+      else pages.delete(id);
+    }
+    const root = oldSources?.root ?? path.relative(target, path.resolve(from, base.root));
+    writeJson(
+      path.join(target, SOURCES_FILE),
+      toSourcesJson(pages, { root, appDir: (newSources ?? base).appDir }),
+      false,
+    );
+  }
+  // En dernier : la galerie relit le rapport quand ce fichier change.
+  writeJson(path.join(target, "summary.json"), summary);
+  return { refreshed: [...redone], kept };
+}
+
+/**
+ * Site arrêté : dit tout de suite quoi faire, avant d'ouvrir des sessions et un navigateur. Un site
+ * lent n'est pas arrêté : la capture a ses propres délais.
+ */
+export async function checkSite(baseUrl: string): Promise<void> {
+  try {
+    const res = await fetch(baseUrl, { redirect: "manual", signal: AbortSignal.timeout(5000) });
+    await res.body?.cancel();
+  } catch (error) {
+    const { code } = ((error as Error).cause ?? {}) as { code?: string };
+    if (code === "ECONNREFUSED" || code === "ENOTFOUND")
+      throw new Error(`${baseUrl} does not answer: start the site, then refresh again`, {
+        cause: error,
+      });
+  }
+}
+
+/**
+ * Refait des pages dans un rapport existant, avec ses réglages (densité, états, scénarios).
+ * Sans `pages` : toutes celles dont le code a changé. Chaque page entre dans le rapport dès qu'elle
+ * est finie. Un arrêt garde les pages déjà refaites.
+ */
+export async function refreshReport(input: {
+  config: ResolvedConfig;
+  target: string;
+  pages?: string[];
+  /** Flags de la CLI (`--workers`). */
+  flags?: Record<string, string>;
+  log: Logger;
+  onCleanup?: (cleanup: () => Promise<void>) => void;
+  viewerDir?: string;
+}): Promise<RefreshResult> {
+  const { config, target, log } = input;
+  recoverReport(target);
+  const summary = readJson<Summary>(path.join(target, "summary.json"));
+  if (!summary) throw new Error(`No readable report (summary.json) in ${target}`);
+  const ids = input.pages?.length ? input.pages : stalePages(target);
+  const { jobs, kept } = refreshJobs(summary, ids, config);
+  for (const { id, reason } of kept) log(`[render-atlas] ✗ ${id} not refreshed: ${reason}`);
+  if (!jobs.length) {
+    if (!kept.length) log("[render-atlas] nothing to refresh: no page changed since its capture");
+    return { refreshed: [], kept };
+  }
+  await checkSite(config.baseUrl);
+  const limits = captureOptions({ ...input.flags, states: "true" }, config);
+  const { states, scenarios, scale, statesMax, statesTime } = summary.options;
+  const unique = (key: "locale" | "viewport") => [...new Set(jobs.map((job) => job[key]))];
+  const options: CaptureOptions = {
+    only: "",
+    locales: unique("locale"),
+    viewports: unique("viewport"),
+    workers: limits.workers,
+    scale: scale || limits.scale,
+    states: states
+      ? {
+          max: statesMax ?? limits.states!.max,
+          timeoutMs: statesTime ? statesTime * 1000 : limits.states!.timeoutMs,
+        }
+      : null,
+    scenarios: Boolean(scenarios),
+    // Ordre de la config : une session après l'autre.
+    personas: config.personas.map((p) => p.id).filter((id) => jobs.some((j) => j.persona === id)),
+  };
+  const redone = new Set(jobs.map((job) => pageId(job)));
+  const merged = new Set<string>();
+  const merge = (from: string, live?: Record<string, unknown>) => {
+    const result = mergeRefresh(target, from, merged, live);
+    for (const id of result.refreshed) {
+      merged.add(id);
+      // Lu par le lanceur (`UPDATED_LINE`) : la galerie retire l'attente de cette image.
+      log(`[render-atlas] ✓ updated: ${id}`);
+    }
+    return result;
+  };
+  const selection: Selection = {
+    jobs,
+    known: summary.results.map((r) => ({ url: r.url, locale: r.locale, viewport: r.viewport })),
+    states: states ? otherStates(readJson(path.join(target, "states.json")), redone) : [],
+    onPages: (from, live) => void merge(from, live),
+  };
+  const work = async (): Promise<RefreshResult> => {
+    const { outDir } = await runCapture(
+      { ...config, outDir: path.join(target, REFRESH_DIR) },
+      options,
+      log,
+      // L'arrêt attend aussi la mise à jour du rapport, sinon les pages déjà refaites seraient perdues.
+      (stop) =>
+        input.onCleanup?.(async () => {
+          await stop();
+          await finished.catch(() => undefined);
+        }),
+      undefined,
+      undefined,
+      selection,
+    );
+    const last = merge(outDir);
+    try {
+      // Arrêt avant la première page : dossier vide, retiré.
+      rmdirSync(outDir);
+    } catch {
+      // Il contient les nouvelles images.
+    }
+    for (const { id, reason } of last.kept)
+      log(`[render-atlas] ✗ ${id} kept its previous image: ${reason}`);
+    if (input.viewerDir && merged.size) {
+      try {
+        writeReportPages(target, input.viewerDir);
+      } catch (error) {
+        log(`[render-atlas] ✗ file:// pages not updated: ${(error as Error).message}`);
+      }
+    }
+    return { refreshed: [...merged], kept: [...kept, ...last.kept] };
+  };
+  const finished = work();
+  return finished;
+}

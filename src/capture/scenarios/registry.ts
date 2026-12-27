@@ -1,3 +1,4 @@
+import { mocksProblems } from "../mocks/registry.js";
 import type { Scenario, ScenarioAction, ScenarioTarget, ScenarioText } from "./types.js";
 
 export type Messages = Record<string, unknown>;
@@ -108,6 +109,7 @@ export function validateScenario(scenario: Scenario, messagesList: Messages[] = 
   const problems: string[] = [];
   if (!KEBAB.test(loose?.name ?? "")) problems.push("name must be kebab-case");
   if (!loose?.title) problems.push("title is required");
+  problems.push(...mocksProblems(loose?.mocks));
   if (!Array.isArray(loose?.steps) || !loose.steps.length) {
     problems.push("at least one step");
     return problems;

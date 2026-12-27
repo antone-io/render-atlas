@@ -34,6 +34,7 @@ import { writeJson } from "../report/read-report.js";
 import type { StatesItem, StatesJson } from "../report/states-types.js";
 import type { StatesNote } from "../report/types.js";
 import { personaDir, type Job } from "./jobs.js";
+import { installMocks, type PageMocks } from "./mocks/install.js";
 import { collectElements, type Collected } from "./states/collect.js";
 import { installWriteGuard } from "./scenarios/guard.js";
 import { ATTR, frameBox, frameScopes } from "./states/dom.js";
@@ -59,6 +60,8 @@ export type StatesSettings = {
   componentAttribute: string;
   /** Écritures permises malgré la garde (config `allowWrites` : rafraîchissement de session…). */
   allowWrites?: string[];
+  /** Réponses simulées de la route (config `mocks`). */
+  mocks?: PageMocks;
   /** Parcourt aussi les iframes visibles (config `statesFrames`). Défaut : la page seule. */
   frames?: boolean;
   /** Étape en cours, pour le log en direct (une page peut prendre deux minutes). */
@@ -172,7 +175,11 @@ export async function captureStates(
   };
   const blocked: string[] = [];
   // Clics des menus et sous-menus : aucune écriture ne part (même garde que les scénarios).
-  const unguard = await installWriteGuard(page, blocked, settings.allowWrites ?? []);
+  const allowWrites = settings.allowWrites ?? [];
+  const unguard = await installWriteGuard(page, blocked, allowWrites);
+  // Après la garde : une écriture simulée répond, sans partir au serveur.
+  const { mocks } = settings;
+  const unmock = mocks && (await installMocks(page, [mocks.layer], mocks, { blocked, allowWrites }));
   try {
     await scopes.enableMain();
     await page.mouse.move(viewport.width - 1, viewport.height - 1);
@@ -293,6 +300,7 @@ export async function captureStates(
       }
     }
   } finally {
+    await unmock?.();
     await unguard();
     await scopes.detach();
     await cdp.detach().catch(() => undefined);

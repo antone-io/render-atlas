@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -6,7 +7,11 @@ import type { Browser, BrowserContext } from "playwright";
 import type { ResolvedConfig } from "../config/load-config.js";
 import { matchesRoutePattern, screenshotFor } from "../config/screenshot.js";
 import type { Persona, SampleData, Session } from "../config/types.js";
+import { pageId, type PageSources } from "../report/sources-types.js";
+import type { StatesItem } from "../report/states-types.js";
 import type { PageResult, SkippedRoute, Summary } from "../report/types.js";
+import { createFingerprint, findAppDir, toSourcesJson, type Fingerprint } from "../sources/fingerprint.js";
+import { SOURCES_FILE } from "../sources/stale.js";
 import { assertLocalUrl } from "../utils/local-url.js";
 import { createReportDir } from "../utils/stamp.js";
 import { writeJson } from "../report/read-report.js";
@@ -14,12 +19,27 @@ import { writeAtlasData, writeReportPages, type LiveData } from "../report/write
 import { launchBrowser, makeContext } from "./browser.js";
 import { buildJobs, type Job } from "./jobs.js";
 import type { CaptureOptions } from "./options.js";
+import { mockLayer, type PageMocks } from "./mocks/install.js";
 import { capturePage, type PageSettings } from "./page.js";
 import { captureScenarios, peekScenarios, writeScenariosJson } from "./scenarios.js";
 import { captureStates, writeStatesJson } from "./states.js";
-import { peekStates } from "./states/store.js";
+import { peekStates, seedStates } from "./states/store.js";
 
 export type Logger = (line: string) => void;
+
+/** Pages choisies d'un rapport existant (`render-atlas refresh`), à la place de la liste des routes. */
+export type Selection = {
+  jobs: Job[];
+  /** Toutes les pages du rapport : une page redirigée vers une autre ne prend pas ses états. */
+  known: Array<Pick<Job, "url" | "locale" | "viewport">>;
+  /** États pris sur les autres pages : déjà vus, donc pas capturés de nouveau. */
+  states: StatesItem[];
+  /**
+   * Pages finies depuis le début, au plus une fois par seconde : le rapport les reçoit sans attendre
+   * la fin. Une page à reprendre n'y est pas encore.
+   */
+  onPages?: (outDir: string, data: LiveData) => void;
+};
 
 const firstLine = (error: unknown) =>
   (error instanceof Error ? error.message : String(error)).split("\n")[0]!;
@@ -59,16 +79,27 @@ async function runJobs(input: {
   persona?: Persona;
   outDir: string;
   log: Logger;
-  onResult: (result: PageResult) => void;
+  /** Pages du rapport, si `jobs` n'en est qu'une partie. */
+  known?: Selection["known"];
+  fingerprint: Fingerprint;
+  onResult: (result: PageResult, sources: PageSources | null) => void;
   /** Capture arrêtée : plus de page suivante, et les pages coupées ne sont pas des échecs. */
   stopped: () => boolean;
 }): Promise<PageResult[]> {
   const { browser, jobs, config, options, session, data, persona, outDir, log, onResult, stopped } = input;
+  const known = input.known ?? jobs;
   const who = (job: Job) => (job.persona ? `${job.persona} ` : "");
   // Ligne de progression d'une page : le log avance pendant les longues pages (`--states`).
   const progressFor = (job: Job) => (message: string) =>
     log(`  ↳ ${who(job)}${job.locale} ${job.viewport} ${job.routeKey}: ${message}`);
-  const settingsFor = (job: Job): PageSettings => ({
+  // Bilan neuf à chaque essai de la page.
+  const mocksFor = (job: Job): PageMocks => ({
+    layer: mockLayer(config.mocks[job.route]),
+    data,
+    allowedHosts: config.allowedHosts,
+  });
+  const settingsFor = (job: Job, mocks = mocksFor(job)): PageSettings => ({
+    mocks,
     progress: progressFor(job),
     loadingSelector: config.loading.join(", "),
     requests: config.requests,
@@ -84,9 +115,8 @@ async function runJobs(input: {
             const landed = page.url().split("?")[0];
             const elsewhere =
               landed !== job.url &&
-              jobs.some(
+              known.some(
                 (j) =>
-                  j !== job &&
                   j.url === landed &&
                   j.locale === job.locale &&
                   j.viewport === job.viewport,
@@ -99,12 +129,13 @@ async function runJobs(input: {
                     ignore: config.ignore,
                     componentAttribute: config.componentAttribute,
                     allowWrites: config.allowWrites,
+                    mocks,
                     frames: config.statesFrames,
                     progress: progressFor(job),
                   }).catch((error: unknown) => ({ error: firstLine(error) }))
                 : null;
             const scenarios = options.scenarios
-              ? await captureScenarios(page, job, outDir, { config, reload, progress: progressFor(job) }).catch(
+              ? await captureScenarios(page, job, outDir, { config, reload, mocks, progress: progressFor(job) }).catch(
                   (error: unknown) => ({ error: firstLine(error) }),
                 )
               : null;
@@ -139,10 +170,12 @@ async function runJobs(input: {
   const worker = async () => {
     while (next < jobs.length && !stopped()) {
       const job = jobs[next++]!;
+      // Avant l'ouverture : un fichier changé pendant la capture rend l'image obsolète.
+      const sources = input.fingerprint(job);
       const result = await capturePage(await contextFor(job), job, outDir, settingsFor(job));
       if (stopped()) return;
       results.push(result);
-      onResult(result);
+      onResult(result, sources);
       const notes = (result.error ?? result.warnings?.join(", ") ?? "") + extraNotes(result);
       log(
         `[${results.length}/${jobs.length}] ${mark(result)} ${who(job)}${job.locale} ${job.viewport} ${job.routeKey} (${(result.ms / 1000).toFixed(1)} s) ${notes}`,
@@ -178,6 +211,8 @@ export type CaptureRun = { summary: Summary; outDir: string; pages: string[] };
  *
  * Personas (`--persona`) : une à la suite de l'autre, chacune avec sa session, créée avant ses
  * captures et révoquée après. Un seul navigateur, un seul rapport (fichiers sous `<persona>/`).
+ *
+ * `selection` : seulement ces pages, sans lire les routes (`refreshReport`).
  */
 export async function runCapture(
   config: ResolvedConfig,
@@ -186,6 +221,7 @@ export async function runCapture(
   onCleanup?: (cleanup: () => Promise<void>) => void,
   viewerDir?: string,
   onLive?: (outDir: string) => Promise<void>,
+  selection?: Selection,
 ): Promise<CaptureRun> {
   assertLocalUrl(config.baseUrl, config.allowedHosts);
   const startedAt = new Date();
@@ -263,14 +299,25 @@ export async function runCapture(
   };
   onCleanup?.(stop);
   try {
-    const routes =
-      typeof config.routes === "function"
+    const routes = selection
+      ? []
+      : typeof config.routes === "function"
         ? await config.routes({ root: config.root })
         : config.routes;
     // Faute de frappe dans la config : le réglage ne s'appliquerait à rien, sans bruit.
-    for (const pattern of Object.keys(config.screenshotRoutes))
-      if (!routes.some((r) => matchesRoutePattern(pattern, r.path)))
-        log(`[render-atlas] ⚠ screenshotRoutes["${pattern}"] matches no route`);
+    if (!selection) {
+      for (const pattern of Object.keys(config.screenshotRoutes))
+        if (!routes.some((r) => matchesRoutePattern(pattern, r.path)))
+          log(`[render-atlas] ⚠ screenshotRoutes["${pattern}"] matches no route`);
+      for (const route of Object.keys(config.mocks))
+        if (!routes.some((r) => r.path === route))
+          log(`[render-atlas] ⚠ mocks["${route}"] matches no route`);
+    }
+    for (const name of (config.sources && config.sources.include) || [])
+      if (!existsSync(path.resolve(config.root, name)))
+        log(`[render-atlas] ⚠ sources.include: "${name}" not found`);
+    const appDir = findAppDir(config);
+    const fingerprint = createFingerprint(config);
     const allJobs: Job[] = [];
     const allSkipped: SkippedRoute[] = [];
     /** Session, données et captures d'une persona. Pages invité : avec la première seulement. */
@@ -282,10 +329,15 @@ export async function runCapture(
         if (stopped) throw new Error("capture stopped");
       }
       const data = (await config.data?.(session, persona)) ?? {};
-      const built = await buildJobs({ config, options, routes, data, session, persona });
+      const built = selection
+        ? { jobs: selection.jobs.filter((job) => job.persona === persona?.id), skipped: [] }
+        : await buildJobs({ config, options, routes, data, session, persona });
       if (stopped) throw new Error("capture stopped");
-      outDir ||= createReportDir(config.outDir, startedAt, options.name);
-      const jobs = first ? built.jobs : built.jobs.filter((job) => !job.guest);
+      if (!outDir) {
+        outDir = createReportDir(config.outDir, startedAt, options.name);
+        if (selection && options.states) seedStates(outDir, selection.states);
+      }
+      const jobs = first || selection ? built.jobs : built.jobs.filter((job) => !job.guest);
       allJobs.push(...jobs);
       for (const s of built.skipped)
         if (!allSkipped.some((k) => k.route === s.route && k.reason === s.reason)) allSkipped.push(s);
@@ -301,12 +353,15 @@ export async function runCapture(
     // Une entrée par page : une page reprise remplace son premier résultat, sauf si la reprise n'a
     // pas d'image et que le premier en avait une (elle est toujours sur le disque).
     const done = new Map<string, PageResult>();
-    const keep = (r: PageResult) => {
+    const sources = new Map<string, PageSources>();
+    const keep = (r: PageResult, from: PageSources | null) => {
       const key = resultKey(r);
-      if (r.file || !done.get(key)?.file) done.set(key, r);
+      if (!r.file && done.get(key)?.file) return;
+      done.set(key, r);
+      if (r.file && from) sources.set(pageId(r), from);
     };
-    const makeSummary = (interrupted = false): Summary => {
-      const results = [...done.values()].sort(
+    const makeSummary = (interrupted = false, wanted = (_: PageResult) => true): Summary => {
+      const results = [...done.values()].filter(wanted).sort(
         (a, b) =>
           a.routeKey.localeCompare(b.routeKey) ||
           (a.persona ?? "").localeCompare(b.persona ?? "") ||
@@ -324,6 +379,9 @@ export async function runCapture(
         options: {
           ...rest,
           states: Boolean(options.states),
+          ...(options.states
+            ? { statesMax: options.states.max, statesTime: options.states.timeoutMs / 1000 }
+            : {}),
           scenarios: options.scenarios,
           ...(picked.length ? { personas: picked } : {}),
         },
@@ -338,11 +396,18 @@ export async function runCapture(
       };
     };
     // Galerie en direct : pages écrites tout de suite, `atlas-data.js` réécrit chaque seconde.
-    const liveData = (): LiveData => ({
-      "summary.json": makeSummary(),
+    const liveData = (wanted?: (r: PageResult) => boolean): LiveData => ({
+      "summary.json": makeSummary(false, wanted),
       ...(options.states ? { "states.json": peekStates(outDir) } : {}),
       ...(options.scenarios ? { "scenarios.json": peekScenarios() } : {}),
     });
+    const sourcesJson = () =>
+      appDir && sources.size
+        ? toSourcesJson(sources, {
+            root: path.relative(outDir, config.root),
+            appDir: path.relative(config.root, appDir),
+          })
+        : null;
     write = (interrupted) => {
       stopLive();
       const summary = makeSummary(interrupted);
@@ -367,6 +432,13 @@ export async function runCapture(
         } catch (error) {
           log(`[render-atlas] ✗ scenarios.json not written: ${firstLine(error)}`);
         }
+      }
+      // Sans lui, l'état des images est inconnu : le rapport reste bon.
+      try {
+        const json = sourcesJson();
+        if (json) writeJson(path.join(outDir, SOURCES_FILE), json, false);
+      } catch (error) {
+        log(`[render-atlas] ✗ ${SOURCES_FILE} not written: ${firstLine(error)}`);
       }
       // En dernier : sa présence dit que le rapport est complet.
       writeJson(path.join(outDir, "summary.json"), summary);
@@ -404,6 +476,23 @@ export async function runCapture(
         log(`[render-atlas] ✗ live gallery not written: ${firstLine(error)}`);
       }
     }
+    if (selection?.onPages && !stopped) {
+      let given = 0;
+      liveTimer = setInterval(() => {
+        const ready = [...done.values()].filter((r) => !needsRetry(r)).length;
+        if (ready === given) return;
+        given = ready;
+        try {
+          selection.onPages!(outDir, {
+            ...liveData((r) => !needsRetry(r)),
+            [SOURCES_FILE]: sourcesJson(),
+          });
+        } catch (error) {
+          // Le rapport reçoit de toute façon ces pages à la fin.
+          log(`[render-atlas] ⚠ pages not updated yet: ${firstLine(error)}`);
+        }
+      }, LIVE_MS);
+    }
     if (!stopped) browser = await launchBrowser();
     // Arrêt pendant le lancement : le nettoyage est passé avant ce navigateur.
     if (stopped) await closeBrowser();
@@ -420,6 +509,8 @@ export async function runCapture(
         persona: current.persona,
         outDir,
         log,
+        fingerprint,
+        known: selection?.known,
         onResult: keep,
         stopped: () => stopped,
       };

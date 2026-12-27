@@ -35,6 +35,16 @@ export function storeFor(outDir: string): StatesStore {
   return store;
 }
 
+/** Id d'un type dans un rapport : une persona voit d'autres éléments (droits, offre). */
+export const itemId = (at: Pick<StatesItem, "persona" | "locale" | "viewport" | "key">) =>
+  `${at.persona ?? ""}|${at.locale}|${at.viewport}|${at.key}`;
+
+/** Types déjà capturés sur d'autres pages du rapport : notés « vu aussi sur », pas repris. */
+export function seedStates(outDir: string, items: StatesItem[]): void {
+  const store = storeFor(outDir);
+  for (const item of items) store.items.set(itemId(item), item);
+}
+
 /** Contenu actuel de states.json, sans oublier le magasin (run en cours). */
 export function peekStates(outDir: string): StatesJson {
   const store = stores.get(outDir);
@@ -60,8 +70,7 @@ export function registerElement(
   el: Collected,
   full: boolean,
 ): Verdict {
-  // Une persona voit d'autres éléments (droits, offre) : ses types sont capturés à part.
-  const id = `${job.persona ?? ""}|${job.locale}|${job.viewport}|${el.key}`;
+  const id = itemId({ ...job, key: el.key });
   const existing = store.items.get(id);
   if (existing) {
     if (existing.page.routeKey !== job.routeKey && !existing.alsoOn.includes(job.routeKey))

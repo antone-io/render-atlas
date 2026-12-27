@@ -24,6 +24,13 @@ describe("graphqlOperations", () => {
     ]);
   });
 
+  it("sees a mutation written after a fragment", () => {
+    const body = gql("fragment F on Site { id }\nmutation A { a { ...F } }", "A");
+    expect(graphqlOperations(body)).toEqual([{ name: "A", mutation: true }]);
+    const read = gql("fragment F on Log { mutation } query B { b { ...F } }", "B");
+    expect(graphqlOperations(read)).toEqual([{ name: "B", mutation: false }]);
+  });
+
   it("returns null for a body that is not GraphQL", () => {
     expect(graphqlOperations("a=1&b=2")).toBeNull();
     expect(graphqlOperations(JSON.stringify({ name: "x" }))).toBeNull();

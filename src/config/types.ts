@@ -1,5 +1,6 @@
 import type { BrowserContext } from "playwright";
 
+import type { Mocks } from "../capture/mocks/types.js";
 import type { Scenario } from "../capture/scenarios/types.js";
 
 export type Viewport = { width: number; height: number };
@@ -88,6 +89,14 @@ export type CaptureDefaults = {
   statesTime?: number;
 };
 
+/** Code suivi pour dire quelles images sont obsolètes (`sources`). */
+export type SourcesSettings = {
+  /** Dossier `app/` de Next.js, relatif au fichier de config. Défaut : `src/app`, sinon `app`. */
+  appDir?: string;
+  /** Fichiers ou dossiers dont toutes les pages dépendent sans les importer (contenu, thème). */
+  include?: string[];
+};
+
 export type RoutesContext = {
   /** Dossier où se trouve le fichier de config. */
   root: string;
@@ -160,8 +169,18 @@ export interface AtlasConfig {
   scenarios?: Record<string, Scenario[]>;
   /** Textes de l'app par langue, pour les libellés `{ t: "clé" }` des scénarios. */
   messages?: (locale: string) => Record<string, unknown> | Promise<Record<string, unknown>>;
+  /**
+   * Réponses simulées par route canonique (`/invite/[token]`), pour la capture de la page, ses
+   * états et ses scénarios. Requêtes du navigateur seulement, pas celles du serveur de l'app.
+   */
+  mocks?: Record<string, Mocks>;
   /** Écritures permises pendant les scénarios (morceau d'URL ou nom d'opération GraphQL). */
   allowWrites?: string[];
+  /**
+   * Suivi du code de chaque page : la galerie marque les images dont le code a changé depuis la
+   * capture. `false` : pas de suivi. Défaut : fichier de la page, layouts et imports.
+   */
+  sources?: SourcesSettings | false;
   /**
    * `--states` : parcourt aussi le contenu des iframes visibles. Défaut : false (le contenu d'une
    * iframe est souvent un site tiers ; ce qui est posé par-dessus reste capturé).

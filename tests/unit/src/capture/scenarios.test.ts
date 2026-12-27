@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { ResolvedConfig } from "../../../../src/config/load-config.js";
 import { captureScenarios, writeScenariosJson } from "../../../../src/capture/scenarios.js";
 import type { Job } from "../../../../src/capture/jobs.js";
+import { mockLayer } from "../../../../src/capture/mocks/install.js";
 import type { Scenario } from "../../../../src/capture/scenarios/types.js";
 
 const BASE = "http://localhost:4987";
@@ -120,5 +121,102 @@ describe("captureScenarios (real browser)", () => {
     );
     expect(progress.filter((m) => m.startsWith('scenario "detail"'))).toHaveLength(7);
     expect(progress.filter((m) => m.startsWith('scenario "stay"'))).toHaveLength(2);
+  }, 30_000);
+
+  it("sets the mocks before the reload, removes them after, and warns about the unused ones", async (ctx) => {
+    const browser = await chromium.launch().catch(() => null);
+    if (!browser) return ctx.skip();
+    cleanup.push(() => browser.close());
+    const outDir = mkdtempSync(path.join(tmpdir(), "atlas-mocks-"));
+    cleanup.push(() => rmSync(outDir, { recursive: true, force: true }));
+    const page = await browser.newPage({ viewport: { width: 800, height: 600 } });
+    // La page affiche ses invitations dès son chargement, et accepte par une mutation.
+    await page.route(`${BASE}/**`, (route) =>
+      new URL(route.request().url()).pathname === "/graphql"
+        ? route.fulfill({ contentType: "application/json", body: '{"data":{"invites":["none"]}}' })
+        : route.fulfill({
+            contentType: "text/html",
+            body: `<h1>Home</h1><p id="list"></p><button onclick="send('mutation', 'Accept')">Join</button>
+              <script>
+                const send = (kind, operationName) =>
+                  fetch("/graphql", { method: "POST", body: JSON.stringify({ operationName, query: kind + " " + operationName + " { a }" }) })
+                    .then((res) => res.json())
+                    .then(({ data }) => { list.textContent = data.invites.join(); }, () => { list.textContent = "blocked"; });
+                send("query", "Invites");
+              </script>`,
+          }),
+    );
+    const reload = async () => {
+      await page.goto(`${BASE}/`);
+      await page.waitForLoadState("networkidle");
+    };
+    await reload();
+    const text = (value: string) => ({ action: "expectText", text: value }) as const;
+    const capture = { action: "capture", name: "end" } as const;
+    const scenarios: Scenario[] = [
+      {
+        name: "invited",
+        title: "Invited",
+        mocks: {
+          Invites: { data: { invites: ["Acme"] } },
+          Accept: { data: { invites: ["joined"] } },
+          Typo: { data: {} },
+        },
+        steps: [
+          text("Acme"),
+          { action: "click", target: { role: "button", name: "Join" } },
+          text("joined"),
+          capture,
+        ],
+      },
+      {
+        name: "plain",
+        title: "Plain",
+        steps: [
+          text("from route"),
+          { action: "click", target: { role: "button", name: "Join" } },
+          text("blocked"),
+          capture,
+        ],
+      },
+      { name: "bad", title: "Bad", mocks: { Invites: { invites: [] } }, steps: [capture] },
+    ];
+    const config = {
+      baseUrl: BASE,
+      locales: ["en"],
+      localePrefix: "never",
+      scenarios: { "/": scenarios },
+      allowWrites: [],
+    } as unknown as ResolvedConfig;
+    const job: Job = {
+      route: "/",
+      routeKey: "index",
+      locale: "en",
+      viewport: "desktop",
+      guest: false,
+      url: `${BASE}/`,
+    };
+    const progress: string[] = [];
+    const layer = mockLayer({ Invites: { data: { invites: ["from route"] } } });
+    await captureScenarios(page, job, outDir, {
+      config,
+      reload,
+      mocks: { layer, data: {} },
+      progress: (message) => progress.push(message),
+    });
+    const [invited, plain, bad] = writeScenariosJson(outDir).scenarios;
+    expect(invited).toMatchObject({
+      status: "ok",
+      mocks: ["Invites", "Accept"],
+      warnings: ["mock never called: Typo"],
+      blocked: [],
+    });
+    expect(progress).toContain('scenario "invited" ⚠ mock never called: Typo');
+    // Sans mock propre : celui de la route répond, et la garde bloque de nouveau la mutation.
+    expect(plain).toMatchObject({ status: "ok", mocks: ["Invites"], blocked: ["mutation Accept"] });
+    expect(plain!.warnings).toBeUndefined();
+    expect([...layer.called]).toEqual(["Invites"]);
+    expect(bad!.error).toContain('invalid scenario: mock "Invites": a GraphQL response needs');
+    expect(bad!.steps).toEqual([]);
   }, 30_000);
 });

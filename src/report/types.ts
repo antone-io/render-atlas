@@ -22,19 +22,25 @@ export type PageResult = {
   persona?: string;
   /** Chemin du PNG, relatif au dossier du rapport. Null si la capture a échoué. */
   file: string | null;
+  /** Date de l'image : une page reprise pendant la même capture réécrit le même fichier. */
+  capturedAt?: string;
   /** Taille CSS de la capture (pixels du PNG / densité). */
   width?: number | null;
   height?: number | null;
   status?: number;
   finalUrl?: string;
   warnings?: string[];
-  /** Un chargement était encore visible à la capture. */
+  /** Réponses simulées (config `mocks`) reçues par la page avant sa capture ; absent sans elles. */
+  mocks?: string[];
+  /** À la capture : un chargement encore visible, ou une zone principale encore vide. */
   loading?: boolean;
   ok: boolean;
   error?: string;
   ms: number;
   states?: StatesNote | null;
   scenarios?: ScenariosNote | null;
+  /** Page refaite dans ce rapport (`render-atlas refresh`) : date de sa dernière capture. */
+  refreshedAt?: string;
 };
 
 export type SkippedRoute = { route: string; reason: string };
@@ -55,6 +61,9 @@ export type Summary = {
     states: boolean;
     scenarios: boolean;
     scale: number;
+    /** Limites de `--states`, pour refaire une page avec les mêmes ; absent sans états. */
+    statesMax?: number;
+    statesTime?: number;
     /** Personas capturées (`--persona`), absent sans personas. */
     personas?: string[];
   };

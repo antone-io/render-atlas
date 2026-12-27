@@ -30,8 +30,8 @@ export function readLiveJson(reportDir: string, name: string, live: boolean): un
 }
 
 /** Écriture puis renommage : un arrêt au milieu ne laisse jamais un JSON à moitié écrit. */
-export function writeJson(file: string, data: unknown): void {
-  writeFileSync(`${file}.tmp`, JSON.stringify(data, null, 2));
+export function writeJson(file: string, data: unknown, pretty = true): void {
+  writeFileSync(`${file}.tmp`, JSON.stringify(data, null, pretty ? 2 : undefined));
   renameSync(`${file}.tmp`, file);
 }
 

@@ -9,6 +9,7 @@ import type { PageResult, ScenariosNote, StatesNote } from "../report/types.js";
 import { readPngSize } from "../utils/png-size.js";
 import { addCss } from "./browser.js";
 import { personaDir, type Job } from "./jobs.js";
+import { installMocks, mockWarnings, type PageMocks } from "./mocks/install.js";
 
 export type PageSettings = {
   /** Sélecteur des chargements visibles, vide pour ne rien attendre. */
@@ -20,6 +21,8 @@ export type PageSettings = {
   scale: number;
   /** Réglages de la config pour cette route. Absent : les défauts. */
   screenshot?: ResolvedScreenshot;
+  /** Réponses simulées de la route (config `mocks`), en place dès l'ouverture. */
+  mocks?: PageMocks;
   /** Étape en cours, pour le log en direct. */
   progress?: (message: string) => void;
   /** Étapes jouées sur une page prête (`--states`, `--scenarios`). `reload` la remet en état. */
@@ -49,33 +52,58 @@ export function firstLines(text: unknown): string {
     .join(" ");
 }
 
-function countVisibleLoaders(page: Page, selector: string): Promise<number> {
-  if (!selector) return Promise.resolve(0);
-  return page.evaluate(
-    (sel) =>
-      [...document.querySelectorAll(sel)].filter((el) => {
+const LOADING = "loading still visible";
+const EMPTY_MAIN = "main content still empty";
+
+/**
+ * Ce que la page attend encore, null si rien : un chargement visible, ou une zone principale sans
+ * contenu. Un site lent garde parfois un `<main>` vide sous l'en-tête, sans requête ni chargement :
+ * la page a l'air au repos. Sans `<main>`, rien ne dit où est le contenu : pas de contrôle.
+ */
+function pendingContent(page: Page, settings: PageSettings): Promise<string | null> {
+  if (settings.ignoreLoaders) return Promise.resolve(null);
+  return page
+    .evaluate(
+      ({ loaders, loading, emptyMain }) => {
         // Skeleton gardé monté à opacity 0 : invisible, ignoré.
-        const r = el.getBoundingClientRect();
-        return r.width > 0 && r.height > 0 && el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
-      }).length,
-    selector,
-  );
+        const shown = (el: Element) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+        const visible = (el: Element) => {
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && r.height > 0 && shown(el);
+        };
+        if (loaders && [...document.querySelectorAll(loaders)].some(visible)) return loading;
+        const main = 'main, [role="main"]';
+        const media = "img, svg, canvas, video, iframe, object, embed, input, textarea, select, button";
+        const filled = (el: HTMLElement) =>
+          Boolean(el.innerText.trim()) ||
+          [...el.querySelectorAll("*")].some(
+            (child) =>
+              (child.shadowRoot || child.matches(media) || getComputedStyle(child).backgroundImage !== "none") &&
+              visible(child),
+          );
+        // La plus profonde : une coque peut mettre l'en-tête de la page dans son propre `<main>`.
+        const mains = [...document.querySelectorAll<HTMLElement>(main)].filter(
+          (el) => shown(el) && !el.querySelector(main),
+        );
+        return mains.length && !mains.some(filled) ? emptyMain : null;
+      },
+      { loaders: settings.loadingSelector, loading: LOADING, emptyMain: EMPTY_MAIN },
+    )
+    .catch(() => LOADING);
 }
 
 /**
- * Attend une page au repos : aucune requête attendue en cours ni chargement visible,
- * les deux pendant QUIET_MS d'affilée (un skeleton peut apparaître après un premier
- * contrôle vide). Rend false si le délai expire avec un chargement encore visible.
+ * Attend une page au repos : aucune requête attendue en cours, ni chargement visible, ni zone
+ * principale vide, le tout pendant QUIET_MS d'affilée (un skeleton peut apparaître après un premier
+ * contrôle vide). Rend false si le délai expire avec un chargement encore visible ou une zone vide.
  */
 async function waitForReady(page: Page, inflight: Set<Request>, settings: PageSettings): Promise<boolean> {
-  const selector = settings.ignoreLoaders ? "" : settings.loadingSelector;
-  const visibleLoaders = () => countVisibleLoaders(page, selector).catch(() => 1);
   await page.evaluate(() => document.fonts.ready.then(() => true)).catch(() => false);
   const deadline = Date.now() + (settings.screenshot ?? DEFAULT_SCREENSHOT).timeoutMs;
   let quietSince = 0;
   while (Date.now() < deadline) {
-    const loaders = await visibleLoaders();
-    if (inflight.size === 0 && loaders === 0) {
+    const pending = await pendingContent(page, settings);
+    if (inflight.size === 0 && !pending) {
       quietSince ||= Date.now();
       if (Date.now() - quietSince >= QUIET_MS) return true;
     } else {
@@ -83,8 +111,8 @@ async function waitForReady(page: Page, inflight: Set<Request>, settings: PageSe
     }
     await page.waitForTimeout(100);
   }
-  // Délai écoulé : seul un chargement visible compte (une requête lente seule ne bloque pas).
-  return (await visibleLoaders()) === 0;
+  // Délai écoulé : seul le contenu compte (une requête lente seule ne bloque pas).
+  return !(await pendingContent(page, settings));
 }
 
 /**
@@ -213,6 +241,7 @@ export async function capturePage(
   try {
     if (shot.colorScheme) await page.emulateMedia({ colorScheme: shot.colorScheme });
     if (shot.hide.length) await addCss(page, `${shot.hide.join(", ")} { display: none !important; }`);
+    if (settings.mocks) await installMocks(page, [settings.mocks.layer], settings.mocks);
     say("opening…");
     const response = await page.goto(job.url, { waitUntil: "domcontentloaded", timeout: NAV_TIMEOUT });
     await page.waitForLoadState("networkidle", { timeout: 20_000 }).catch(() => undefined);
@@ -221,19 +250,18 @@ export async function capturePage(
     // Hydratation lente (next dev chargé) : page vide au repos, skeletons ensuite. Second tour.
     if (ready && !settings.ignoreLoaders) {
       await page.waitForTimeout(1500);
-      if ((await countVisibleLoaders(page, settings.loadingSelector).catch(() => 1)) > 0) {
-        ready = await waitForReady(page, inflight, settings);
-      }
+      if (await pendingContent(page, settings)) ready = await waitForReady(page, inflight, settings);
     }
     const applied = await applyScreenshot(page, inflight, settings, ready);
     ready = applied.ready;
     mkdirSync(path.dirname(path.join(outDir, file)), { recursive: true });
     await page.screenshot({ path: path.join(outDir, file), fullPage: shot.fullPage, animations: "disabled", timeout: NAV_TIMEOUT });
+    const capturedAt = new Date().toISOString();
+    const mocks = [...(settings.mocks?.layer.answered ?? [])];
     say(shot.fullPage ? "full page captured" : "visible part captured");
     // Skeleton apparu pendant la capture : la page n'était pas finie.
-    if (ready && !settings.ignoreLoaders) {
-      ready = (await countVisibleLoaders(page, settings.loadingSelector).catch(() => 1)) === 0;
-    }
+    const pending = await pendingContent(page, settings);
+    if (pending) ready = false;
     const status = response?.status() ?? 0;
     const finalUrl = page.url();
     const textLength = await page.evaluate(() => document.body?.innerText.trim().length ?? 0);
@@ -253,9 +281,11 @@ export async function capturePage(
     const requestErrorsAtCapture = requestErrors.filter(unknown);
     const extra = pageReady && settings.afterCapture ? await settings.afterCapture(page, job, reload) : {};
     const warnings: string[] = [];
-    if (!ready) warnings.push("loading still visible");
+    if (!ready) warnings.push(pending ?? LOADING);
     if (textLength < 20) warnings.push("empty page");
     if (applied.warning) warnings.push(applied.warning);
+    // Après les états et scénarios : eux aussi peuvent appeler une réponse de la route.
+    if (settings.mocks) warnings.push(...mockWarnings(settings.mocks.layer));
     if (requestErrorsAtCapture.length) warnings.push(`request: ${requestErrorsAtCapture[0]!.slice(0, 120)}`);
     if (pageErrorsAtCapture.length) warnings.push(`JS error: ${pageErrorsAtCapture[0]!.slice(0, 120)}`);
     if (networkError) warnings.push("browser network error page");
@@ -264,11 +294,13 @@ export async function capturePage(
     return {
       ...base,
       file,
+      capturedAt,
       width: size ? Math.round(size.width / settings.scale) : null,
       height: size ? Math.round(size.height / settings.scale) : null,
       status,
       finalUrl,
       warnings,
+      ...(mocks.length ? { mocks } : {}),
       loading: !ready,
       ok: status < 500 && ready && !networkError,
       ms: Date.now() - started,
