@@ -1,5 +1,10 @@
 import { pageId } from "@core/report/sources-types";
-import { STATE_KEYS, type StateKey, type StateShot, type StatesItem } from "@core/report/states-types";
+import {
+  STATE_KEYS,
+  type StateKey,
+  type StateShot,
+  type StatesItem,
+} from "@core/report/states-types";
 import { stateContext, type CaptureContext } from "@/libs/capture-context";
 
 export const ALL = "all";
@@ -51,11 +56,14 @@ export function toRows(items: StatesItem[]): Row[] {
       alsoOn: item.alsoOn ?? [],
       states: item.states ?? {},
       // Pas l'index : une page refaite change l'ordre, la visionneuse ouverte sauterait ailleurs.
-      id: [item.persona, item.locale, item.viewport, item.key].join("|"),
+      // Avec la page : un état pris à la demande peut répéter un type capturé sur une autre.
+      id: [item.persona, item.locale, item.viewport, item.page.routeKey, item.key].join("|"),
     }))
     .sort(
       (a, b) =>
-        a.component.localeCompare(b.component) || a.label.localeCompare(b.label) || a.viewport.localeCompare(b.viewport),
+        a.component.localeCompare(b.component) ||
+        a.label.localeCompare(b.label) ||
+        a.viewport.localeCompare(b.viewport),
     );
 }
 
@@ -64,12 +72,18 @@ export function filterRows(rows: Row[], filters: Filters, skip?: keyof Filters):
   const query = filters.query.trim().toLowerCase();
   return rows.filter(
     (row) =>
-      (skip === "page" || filters.page === ALL || row.page.routeKey === filters.page || row.alsoOn.includes(filters.page)) &&
+      (skip === "page" ||
+        filters.page === ALL ||
+        row.page.routeKey === filters.page ||
+        row.alsoOn.includes(filters.page)) &&
       (skip === "component" || filters.component === ALL || row.component === filters.component) &&
       (skip === "viewport" || filters.viewport === ALL || row.viewport === filters.viewport) &&
       (skip === "locale" || filters.locale === ALL || row.locale === filters.locale) &&
       (skip === "persona" || filters.persona === ALL || row.persona === filters.persona) &&
-      (!query || `${row.label} ${row.text} ${row.page.routeKey} ${row.frame ?? ""}`.toLowerCase().includes(query)),
+      (!query ||
+        `${row.label} ${row.text} ${row.page.routeKey} ${row.frame ?? ""}`
+          .toLowerCase()
+          .includes(query)),
   );
 }
 
@@ -149,7 +163,10 @@ export const shotContext = (row: Row, key: StateKey, shot: StateShot) =>
 const CELL_MAX = { width: 480, height: 360 };
 
 /** Taille affichée dans une case : taille CSS, réduite pour tenir dans la case maximale. */
-export function fitCell(size: { width: number; height: number }): { width: number; height: number } {
+export function fitCell(size: { width: number; height: number }): {
+  width: number;
+  height: number;
+} {
   const ratio = Math.min(1, CELL_MAX.width / size.width, CELL_MAX.height / size.height);
   return { width: Math.round(size.width * ratio), height: Math.round(size.height * ratio) };
 }

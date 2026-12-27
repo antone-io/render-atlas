@@ -11,7 +11,7 @@ Jetons : `src/styles/globals.css`. Thème sombre seul.
 | `components/layout/`       | Coque de l'app, en-tête de page, barre d'outils, navigation    | Peut lire `libs/` (ex. `report-source`), pas une feature sauf `launcher/libs` déjà utilisé par AtlasNav |
 | `components/capture-menu/` | Menu clic droit d'une capture, partagé par plusieurs vues      | Composant métier partagé                                                                                |
 | `components/stale/`        | Images obsolètes : badge, « Refresh all », données du serveur  | Composant métier partagé. `StaleProvider` autour de la vue, puis `useStale()`                           |
-| `components/debug/`         | Render Picker (`DevRenderPicker`)                              | Dev seulement (`npm run viewer:dev`), jamais dans l'export statique                                     |
+| `components/debug/`        | Render Picker (`DevRenderPicker`)                              | Dev seulement (`npm run viewer:dev`), jamais dans l'export statique                                     |
 | `features/<x>/components/` | Morceaux d'une seule vue (carte de capture, ligne de scénario) | Compose `ui/` et `layout/`                                                                              |
 
 - Une feature n'importe jamais une autre feature. Un besoin commun monte dans `components/` ou `libs/`.
@@ -152,7 +152,7 @@ Ne pas coder un gris ou une couleur en dur. Utiliser ces jetons (classes Tailwin
 | `Modal`                    | `modal.tsx` (défaut)                 | Modale Headless UI                         | `isOpen`, `onClose`, `title`, `variant` (`default`, `form` = carte Coolify), `maxWidth`, `headerActions`, `footer`, `onSubmit`, `scroll`, `customBody`                                                                                                                           |
 | `ModalBody`, `ModalFooter` | `modal-body.tsx`, `modal-footer.tsx` | Puits et pied de modale                    | `scroll`, `flush` / `children`                                                                                                                                                                                                                                                   |
 | `Tooltip`                  | `tooltip.tsx` (défaut)               | Bulle d'aide au survol et au focus         | `content`, `side` (`top`, `right`), `panel`                                                                                                                                                                                                                                      |
-| `ContextMenu`              | `context-menu.tsx` (défaut)          | Menu à une position (clic droit, bouton ⋯) | `x`, `y`, `items` (`ContextMenuItem[]`), `onClose`, `anchorRef`, `aria-label`                                                                                                                                                                                                    |
+| `ContextMenu`              | `context-menu.tsx` (défaut)          | Menu à une position (clic droit, bouton ⋯) | `x`, `y`, `items` (`ContextMenuItem[]`, sous-menu avec `items`), `onClose`, `anchorRef`, `aria-label`                                                                                                                                                                            |
 
 Exemples d'une ligne :
 

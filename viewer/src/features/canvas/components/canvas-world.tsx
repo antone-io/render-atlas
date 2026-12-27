@@ -1,7 +1,7 @@
 import { memo } from "react";
 import { useStale } from "@/components/stale/stale-context";
 import type { CanvasItem, CanvasLayout, CanvasSection } from "../libs/layout";
-import { badgeSize, isShown, overlaps, type Cull } from "../libs/view";
+import { badgeSize, checkPlace, isShown, LABEL_HEIGHT, overlaps, type Cull } from "../libs/view";
 import styles from "../canvas.module.css";
 import { CanvasItemBox } from "./canvas-item-box";
 
@@ -11,13 +11,13 @@ const hasPage = (it: CanvasItem, pages: ReadonlySet<string>) =>
 type Props = {
   layout: CanvasLayout;
   cull: Cull;
-  selectedId: string | null;
+  chosen: ReadonlySet<string>;
   hits: Set<string>;
+  /** Case cochée ou décochée. */
+  onToggle: (id: string) => void;
   onMeasure: (file: string, width: number, height: number) => void;
 };
 
-/** Place gardée au-dessus d'un libellé, en px d'écran : il monte depuis son point d'ancrage. */
-const LABEL_HEIGHT = 30;
 /** Largeur d'écran sous laquelle un libellé ne montrerait que des points de suspension. */
 const MIN_LABEL = 28;
 
@@ -43,15 +43,24 @@ const SectionFrame = memo<{ section: CanvasSection }>(function SectionFrame({ se
 export const CanvasWorld = memo<Props>(function CanvasWorld({
   layout,
   cull,
-  selectedId,
+  chosen,
   hits,
+  onToggle,
   onMeasure,
 }) {
   const { ids: stale, refreshing } = useStale();
   // Taille inconnue (ancien rapport) : montée partout, l'image doit se charger pour être mesurée.
-  const items = layout.items.filter(
-    (it) => isShown(it, cull) || (!it.sized && it.file) || it.id === selectedId,
-  );
+  // Seule capture choisie : montée partout. Un groupe peut en avoir des milliers : silhouettes.
+  const mounted = (it: CanvasItem) =>
+    isShown(it, cull) || (!it.sized && it.file) || (chosen.size === 1 && chosen.has(it.id));
+  const items = layout.items.filter(mounted);
+  const far =
+    chosen.size > 1
+      ? layout.items
+          .filter((it) => chosen.has(it.id) && !mounted(it) && overlaps(it, cull))
+          .map((it) => `M${it.x} ${it.y}h${it.w}v${it.h}h${-it.w}z`)
+          .join("")
+      : "";
   const up = LABEL_HEIGHT / Math.min(cull.z, 1);
   const labels = layout.labels.filter(
     (l) => l.w * cull.z >= MIN_LABEL && overlaps({ x: l.x, y: l.y - up, w: l.w, h: up }, cull),
@@ -63,13 +72,20 @@ export const CanvasWorld = memo<Props>(function CanvasWorld({
         .map((s) => (
           <SectionFrame key={s.routeKey} section={s} />
         ))}
+      {far && (
+        <svg className={`${styles.shapes} ${styles.chosen}`} aria-hidden>
+          <path d={far} />
+        </svg>
+      )}
       {items.map((item) => (
         <CanvasItemBox
           key={item.id}
           item={item}
-          selected={item.id === selectedId}
+          selected={chosen.has(item.id)}
           hit={hits.has(item.id)}
           badge={hasPage(item, stale) || hasPage(item, refreshing) ? badgeSize(item, cull.z) : null}
+          check={checkPlace(item, cull.z)}
+          onToggle={onToggle}
           onMeasure={onMeasure}
         />
       ))}

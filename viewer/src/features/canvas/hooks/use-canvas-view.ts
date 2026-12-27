@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import type { Rect } from "../libs/layout";
+import { rectBetween } from "../libs/selection";
 import {
   centerOnMini,
   easeOut,
@@ -9,9 +10,11 @@ import {
   itemAt,
   MAX_Z,
   nextCull,
+  onScreen,
   targetFor,
   wheelDelta,
   wheelZoomFactor,
+  worldPoint,
   zoomAt,
   zoomClasses,
   zoomReset,
@@ -28,10 +31,15 @@ type Options = {
   panelRef: RefObject<HTMLElement | null>;
   /** Captures posées, lues au clic : une silhouette (zoom arrière) n'a pas d'élément à elle. */
   itemsRef: RefObject<Rect[]>;
+  /** Cadre de sélection, posé sur le canevas et dessiné pendant Maj + glisser. */
+  frameRef: RefObject<HTMLElement | null>;
   /**
-   * Clic sur une capture (index) ou sur le vide (-1) ; `double` : second clic rapide.
+   * Clic sur une capture (index) ou sur le vide (-1) ; `double` : second clic rapide ; `add` : Maj
+   * ou Ctrl enfoncé, jamais double.
    */
-  onTap: (index: number, double: boolean) => void;
+  onTap: (index: number, click: { double: boolean; add: boolean }) => void;
+  /** Maj + glisser terminé : cadre en coordonnées du monde. */
+  onFrameSelect: (frame: Rect) => void;
 };
 
 export type CanvasView = {
@@ -68,7 +76,8 @@ const ZOOM_CLASSES = {
 } as const;
 
 /**
- * Zoom (molette avec Ctrl, pincement), déplacement (glisser, Espace + glisser, molette), animations.
+ * Zoom (molette avec Ctrl, pincement), déplacement (glisser, Espace + glisser, molette), cadre de
+ * sélection (Maj + glisser), animations.
  * Un seul conteneur transformé : rien n'est recalculé par image au déplacement.
  */
 export function useCanvasView({
@@ -76,12 +85,15 @@ export function useCanvasView({
   worldRef,
   panelRef,
   itemsRef,
+  frameRef,
   onTap,
+  onFrameSelect,
 }: Options): CanvasView {
   const view = useRef<View>({ x: 0, y: 0, z: 1 });
   const onFrame = useRef<(() => void) | null>(null);
   const touched = useRef(false);
   const tapRef = useRef(onTap);
+  const frameSelectRef = useRef(onFrameSelect);
   const [zoom, setZoom] = useState(1);
   const [cull, setCull] = useState<Cull | null>(null);
   const frame = useRef(0);
@@ -93,7 +105,8 @@ export function useCanvasView({
 
   useEffect(() => {
     tapRef.current = onTap;
-  }, [onTap]);
+    frameSelectRef.current = onFrameSelect;
+  }, [onTap, onFrameSelect]);
 
   const area = useCallback((): Area => {
     const vp = viewportRef.current;
@@ -180,8 +193,8 @@ export function useCanvasView({
     (clientX: number, clientY: number) => {
       const r = viewportRef.current?.getBoundingClientRect();
       if (!r) return -1;
-      const { x, y, z } = view.current;
-      return itemAt(itemsRef.current, (clientX - r.left - x) / z, (clientY - r.top - y) / z);
+      const at = worldPoint(view.current, clientX - r.left, clientY - r.top);
+      return itemAt(itemsRef.current, at.x, at.y);
     },
     [viewportRef, itemsRef],
   );
@@ -230,11 +243,21 @@ export function useCanvasView({
       y: number;
       moved: boolean;
       pan: boolean;
+      /** Maj + glisser : point de départ du cadre, dans le monde (la vue peut bouger dessous). */
+      from: { x: number; y: number } | null;
       i: number;
     } | null = null;
     let tap = { i: -1, t: 0 };
     let gestureScale = 1;
 
+    const pointOf = (e: PointerEvent) => {
+      const r = vp.getBoundingClientRect();
+      return worldPoint(view.current, e.clientX - r.left, e.clientY - r.top);
+    };
+    const hideFrame = () => {
+      if (frameRef.current) frameRef.current.hidden = true;
+      vp.classList.remove(styles.framing!);
+    };
     const onDown = (e: PointerEvent) => {
       if (e.button !== 0 && e.button !== 1) return;
       // Bouton posé sur une capture (badge « Outdated ») : son clic lui revient.
@@ -250,6 +273,7 @@ export function useCanvasView({
         y: view.current.y,
         moved: false,
         pan: space || e.button === 1,
+        from: e.shiftKey && !space && e.button === 0 ? pointOf(e) : null,
         i: hitTest(e.clientX, e.clientY),
       };
       vp.setPointerCapture(e.pointerId);
@@ -263,9 +287,18 @@ export function useCanvasView({
       if (!drag.moved && Math.hypot(dx, dy) > 3) {
         drag.moved = true;
         touched.current = true;
-        vp.classList.add(styles.grabbing!);
+        vp.classList.add(drag.from ? styles.framing! : styles.grabbing!);
       }
-      if (drag.moved) {
+      if (drag.moved && drag.from) {
+        const el = frameRef.current;
+        if (!el) return;
+        const to = pointOf(e);
+        const box = onScreen(rectBetween(drag.from.x, drag.from.y, to.x, to.y), view.current, 0, 0);
+        el.style.transform = `translate(${box.x}px,${box.y}px)`;
+        el.style.width = `${box.w}px`;
+        el.style.height = `${box.h}px`;
+        el.hidden = false;
+      } else if (drag.moved) {
         view.current = { ...view.current, x: drag.x + dx, y: drag.y + dy };
         schedule();
       }
@@ -275,14 +308,27 @@ export function useCanvasView({
       const d = drag;
       drag = null;
       vp.classList.remove(styles.grabbing!);
-      if (d.moved || d.pan || e.type === "pointercancel") return;
+      hideFrame();
+      if (e.type === "pointercancel") return;
+      if (d.moved && d.from) {
+        const to = pointOf(e);
+        frameSelectRef.current(rectBetween(d.from.x, d.from.y, to.x, to.y));
+      }
+      if (d.moved || d.pan) return;
+      if (e.shiftKey || e.ctrlKey || e.metaKey) {
+        tap = { i: -1, t: 0 };
+        tapRef.current(d.i, { double: false, add: true });
+        return;
+      }
       const now = performance.now();
       const double = d.i >= 0 && tap.i === d.i && now - tap.t < 400;
       tap = double ? { i: -1, t: 0 } : { i: d.i, t: now };
-      tapRef.current(d.i, double);
+      tapRef.current(d.i, { double, add: false });
     };
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
+      // Cadre en cours : Maj + molette ferait glisser le canevas sous lui.
+      if (drag?.from) return;
       stopAnim();
       touched.current = true;
       let { dx, dy } = wheelDelta(e, { w: vp.clientWidth, h: vp.clientHeight });
@@ -322,6 +368,10 @@ export function useCanvasView({
       schedule();
     };
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && drag?.from) {
+        drag = null;
+        hideFrame();
+      }
       if (
         e.code !== "Space" ||
         (e.target as HTMLElement | null)?.closest?.("input, textarea, select, button")
@@ -369,7 +419,7 @@ export function useCanvasView({
       frame.current = 0;
       window.clearTimeout(idle.current);
     };
-  }, [viewportRef, hitTest, schedule, stopAnim]);
+  }, [viewportRef, frameRef, hitTest, schedule, stopAnim]);
 
   return {
     view,

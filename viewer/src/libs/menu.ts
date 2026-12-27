@@ -76,6 +76,28 @@ export function handleMenuKeyDown(
   items[next]?.focus({ preventScroll: true });
 }
 
+type Box = { left: number; right: number; top: number };
+type Size = { width: number; height: number };
+
+/** Marge et bord du panneau : la première ligne du sous-menu est en face de la sienne. */
+const PANEL_EDGE = 5;
+/** Le sous-menu couvre un peu le panneau : la souris passe de l'un à l'autre sans trou. */
+const SUBMENU_OVERLAP = 4;
+const WINDOW_GAP = 10;
+
+/**
+ * Place d'un sous-menu : à droite du panneau, à gauche s'il n'y a pas la place, et toujours dans la
+ * fenêtre.
+ */
+export function submenuPosition(row: { top: number }, panel: Box, size: Size, view: Size) {
+  const right = panel.right - SUBMENU_OVERLAP;
+  const left = panel.left - size.width + SUBMENU_OVERLAP;
+  const fitsRight = right + size.width <= view.width;
+  const x = fitsRight || left >= 0 ? (fitsRight ? right : left) : view.width - size.width;
+  const y = Math.min(row.top - PANEL_EDGE, view.height - size.height - WINDOW_GAP);
+  return { x: Math.max(0, x), y: Math.max(0, y) };
+}
+
 /** Champs d'un item de menu utiles à son action. */
 interface MenuActionItem {
   onClick?: () => void;

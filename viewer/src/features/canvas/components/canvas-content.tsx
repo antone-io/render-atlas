@@ -21,10 +21,21 @@ import {
 } from "../libs/layout";
 import { countText, hitsText, localeOrder, withPageId, withPersona } from "../libs/filters";
 import { findSaved, readMemory, savedItem, writeMemory } from "../libs/memory";
-import { MAX_Z, nearestItem, onScreen, overlaps, searchItems, visibleRect } from "../libs/view";
+import { addIds, boundsOf, idsIn, pagesOf, toggleId } from "../libs/selection";
+import {
+  MAX_Z,
+  nearestItem,
+  onScreen,
+  overlaps,
+  searchItems,
+  sectionAt,
+  visibleRect,
+  worldPoint,
+} from "../libs/view";
 import styles from "../canvas.module.css";
 import { CanvasToolbar } from "./canvas-toolbar";
 import { CanvasWorld } from "./canvas-world";
+import { GroupPanel } from "./group-panel";
 import { Minimap } from "./minimap";
 import { SelectionPanel } from "./selection-panel";
 import { ZoomBar } from "./zoom-bar";
@@ -68,7 +79,7 @@ export const CanvasContent: FC<Props> = ({ summary, states, scenarios }) => {
   );
   useEffect(() => () => cancelAnimationFrame(flush.current), []);
 
-  const { ids: stale } = useStale();
+  const { ids: stale, canRefresh } = useStale();
   const [outdated, setOutdated] = useState(false);
   /** Filtre « Outdated » : seulement ces pages, null pour tout. */
   const only = outdated ? stale : null;
@@ -103,17 +114,28 @@ export const CanvasContent: FC<Props> = ({ summary, states, scenarios }) => {
 
   // Capture gardée d'une version à l'autre. Tout l'état suit les ids : pendant une capture en
   // direct, la disposition est relancée chaque seconde et les index changent.
-  const [selectedId, setSelectedId] = useState<string | null>(
-    () => findSaved(items, readMemory(tabStorage()))?.id ?? null,
-  );
-  const selected = selectedId === null ? undefined : byId.get(selectedId);
+  const [chosenIds, setChosenIds] = useState<string[]>(() => {
+    const saved = findSaved(items, readMemory(tabStorage()));
+    return saved ? [saved.id] : [];
+  });
+  // Captures choisies et affichées : le filtre « Outdated » peut en cacher.
+  const chosen = useMemo(() => chosenIds.flatMap((id) => byId.get(id) ?? []), [chosenIds, byId]);
+  const chosenSet = useMemo(() => new Set(chosen.map((it) => it.id)), [chosen]);
+  /** Dernière capture choisie : repère de la vue et de la recherche. */
+  const selected = chosen.at(-1);
+  const selectedId = selected?.id ?? null;
   // Capture retrouvée, à garder cadrée tant que la vue n'a pas bougé (images encore mesurées).
   const framed = useRef(selectedId);
-  const [menu, setMenu] = useState<{ id: string; x: number; y: number; anchor: Anchor } | null>(
-    null,
-  );
+  /** Menu d'une capture (`id`), ou d'une section (sa route). */
+  const [menu, setMenu] = useState<{
+    id: string;
+    section: boolean;
+    x: number;
+    y: number;
+    anchor: Anchor;
+  } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
-  const [focus, setFocus] = useState<{ id: string; n: number } | null>(null);
+  const [focus, setFocus] = useState<{ ids: string[]; n: number } | null>(null);
   const [query, setQuery] = useState("");
   /** Recherche lancée, et capture trouvée où elle en est. */
   const [search, setSearch] = useState<{ q: string; id: string | null }>({ q: "", id: null });
@@ -124,27 +146,63 @@ export const CanvasContent: FC<Props> = ({ summary, states, scenarios }) => {
   const worldRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const itemsRef = useRef<CanvasItem[]>(items);
-  const focusItem = useCallback(
-    (item: CanvasItem) => setFocus((f) => ({ id: item.id, n: (f?.n ?? 0) + 1 })),
+  const frameRef = useRef<HTMLDivElement>(null);
+  const focusItems = useCallback(
+    (list: CanvasItem[]) => setFocus((f) => ({ ids: list.map((it) => it.id), n: (f?.n ?? 0) + 1 })),
     [],
   );
-  const select = useCallback((item: CanvasItem | undefined) => {
-    setSelectedId(item?.id ?? null);
-    writeMemory(tabStorage(), item ? savedItem(item) : null);
-  }, []);
+  const choose = useCallback(
+    (ids: string[]) => {
+      setChosenIds(ids);
+      const last = byId.get(ids.at(-1) ?? "");
+      writeMemory(tabStorage(), last ? savedItem(last) : null);
+    },
+    [byId],
+  );
+  const select = useCallback(
+    (item: CanvasItem | undefined) => choose(item ? [item.id] : []),
+    [choose],
+  );
+  // Groupe fait à partir de ce qui se voit : une capture cachée par le filtre n'y revient pas.
+  const toggle = useCallback(
+    (id: string) => choose(toggleId([...chosenSet], id)),
+    [choose, chosenSet],
+  );
+  const onFrameSelect = useCallback(
+    (frame: Rect) => {
+      setMenu(null);
+      choose(addIds([...chosenSet], idsIn(items, frame)));
+    },
+    [choose, chosenSet, items],
+  );
   const onTap = useCallback(
-    (i: number, double: boolean) => {
+    (i: number, { double, add }: { double: boolean; add: boolean }) => {
+      if (add) {
+        // Maj + clic à côté d'une capture : le groupe reste.
+        const it = items[i];
+        if (it) toggle(it.id);
+        setMenu(null);
+        return;
+      }
       // Clic gauche : sélection (double clic : cadrer). Le menu s'ouvre au clic droit.
       // Double clic sur une rangée « Also here » : aller à l'original.
       const hit = items[i];
       const to = double && hit?.origin !== undefined ? items[hit.origin] : hit;
       select(to);
       setMenu(null);
-      if (double && to) focusItem(to);
+      if (double && to) focusItems([to]);
     },
-    [focusItem, items, select],
+    [focusItems, items, select, toggle],
   );
-  const view = useCanvasView({ viewportRef, worldRef, panelRef, itemsRef, onTap });
+  const view = useCanvasView({
+    viewportRef,
+    worldRef,
+    panelRef,
+    itemsRef,
+    frameRef,
+    onTap,
+    onFrameSelect,
+  });
   const { area, fit, hitTest, shift, touched, zoomBy, zoomTo100 } = view;
   const viewRef = view.view;
 
@@ -176,10 +234,10 @@ export const CanvasContent: FC<Props> = ({ summary, states, scenarios }) => {
 
   // Cadrer après le rendu : le panneau de sélection doit être affiché pour calculer la zone libre.
   useEffect(() => {
-    const item = focus && byId.get(focus.id);
-    if (!item) return;
+    const rect = focus && boundsOf(focus.ids.flatMap((id) => byId.get(id) ?? []));
+    if (!rect) return;
     touched.current = true;
-    fit({ x: item.x, y: item.y, w: item.w, h: item.h }, 64, 4);
+    fit(rect, 64, 4);
     // Seule la demande compte : la disposition relancée ne doit pas recadrer la sélection.
   }, [focus]);
 
@@ -211,10 +269,10 @@ export const CanvasContent: FC<Props> = ({ summary, states, scenarios }) => {
       setSearch({ q, id: next?.id ?? null });
       if (next) {
         select(next);
-        focusItem(next);
+        focusItems([next]);
       }
     },
-    [items, hits, query, search, focusItem, select],
+    [items, hits, query, search, focusItems, select],
   );
   // Recherche à la frappe, après une pause.
   const runRef = useRef(runSearch);
@@ -228,12 +286,14 @@ export const CanvasContent: FC<Props> = ({ summary, states, scenarios }) => {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement | null)?.closest?.("input, textarea, select")) return;
+      // Une case à cocher n'est pas un champ de texte : Échap et les raccourcis y marchent.
+      const field = "input:not([type=checkbox]), textarea, select";
+      if ((e.target as HTMLElement | null)?.closest?.(field)) return;
       const mod = e.ctrlKey || e.metaKey;
       if (e.key === "Escape") select(undefined);
       else if (e.shiftKey && e.code === "Digit1") fitAll();
       else if (e.shiftKey && e.code === "Digit0") zoomTo100();
-      else if (e.shiftKey && e.code === "Digit2" && selected) focusItem(selected);
+      else if (e.shiftKey && e.code === "Digit2" && chosen.length) focusItems(chosen);
       else if (!mod && (e.key === "+" || e.key === "=")) zoomBy(1.25);
       else if (!mod && (e.key === "-" || e.key === "_")) zoomBy(0.8);
       else if (mod && e.key === "0") zoomTo100();
@@ -242,15 +302,23 @@ export const CanvasContent: FC<Props> = ({ summary, states, scenarios }) => {
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [fitAll, zoomTo100, zoomBy, focusItem, select, selected]);
+  }, [fitAll, zoomTo100, zoomBy, focusItems, select, chosen]);
 
-  // Clic droit sur une capture : sélection et menu au curseur, à la place du menu du navigateur.
+  // Clic droit sur une capture, ou sur le fond ou le titre d'une section : menu au curseur, à la
+  // place du menu du navigateur.
   useEffect(() => {
     const vp = viewportRef.current;
     if (!vp) return;
     const onContextMenu = (e: MouseEvent) => {
       const it = itemsRef.current[hitTest(e.clientX, e.clientY)];
-      if (!it) {
+      const box = vp.getBoundingClientRect();
+      const point = worldPoint(viewRef.current, e.clientX - box.left, e.clientY - box.top);
+      // Le menu d'une section ne sert qu'à la refaire : rien à montrer sans `render-atlas ui`.
+      const section =
+        !it && canRefresh
+          ? sectionAt(shown.current?.sections ?? [], point.x, point.y, viewRef.current.z)
+          : undefined;
+      if (!it && !section) {
         setMenu(null);
         return;
       }
@@ -259,15 +327,22 @@ export const CanvasContent: FC<Props> = ({ summary, states, scenarios }) => {
       const at = { x: e.clientX, y: e.clientY };
       // Retrouvée par son id : pendant une capture en direct, la disposition change.
       const image = () => {
-        const now = itemsRef.current.find((item) => item.id === it.id);
+        const now = it
+          ? itemsRef.current.find((item) => item.id === it.id)
+          : shown.current?.sections.find((s) => s.routeKey === section?.routeKey);
         const r = vp.getBoundingClientRect();
         return now ? onScreen(now, viewRef.current, r.left, r.top) : null;
       };
-      setMenu({ id: it.id, ...at, anchor: anchorTo(at, image, () => elementBox(vp)) });
+      setMenu({
+        id: it?.id ?? section?.routeKey ?? "",
+        section: !it,
+        ...at,
+        anchor: anchorTo(at, image, () => elementBox(vp)),
+      });
     };
     vp.addEventListener("contextmenu", onContextMenu);
     return () => vp.removeEventListener("contextmenu", onContextMenu);
-  }, [hitTest, viewRef]);
+  }, [canRefresh, hitTest, viewRef]);
 
   const images = useMemo(() => items.filter((i) => i.file).length, [items]);
   // « Also here » montre l'image d'une autre page : comptée une fois.
@@ -277,19 +352,19 @@ export const CanvasContent: FC<Props> = ({ summary, states, scenarios }) => {
         .length,
     [items, stale],
   );
-  const menuItem = menu ? byId.get(menu.id) : undefined;
   const origin = selected?.origin === undefined ? undefined : items[selected.origin];
-  const menuAt =
-    menu && menuItem
-      ? {
-          x: menu.x,
-          y: menu.y,
-          anchor: menu.anchor,
-          context: menuItem.context,
-          title: menuItem.title,
-          pageId: menuItem.pageId,
-        }
-      : null;
+  const menuAt = useMemo(() => {
+    if (!menu) return null;
+    const { id, section, x, y, anchor } = menu;
+    if (!section) {
+      const it = byId.get(id);
+      return it ? { x, y, anchor, context: it.context, title: it.title, pageId: it.pageId } : null;
+    }
+    const found = layout?.sections.find((s) => s.routeKey === id);
+    // « Also here » montre l'image d'une autre page : elle n'est pas à refaire avec la section.
+    const own = found?.items.filter((it) => it.origin === undefined) ?? [];
+    return found ? { x, y, anchor, title: found.route, pageId: pagesOf(own) } : null;
+  }, [menu, byId, layout]);
 
   return (
     <>
@@ -314,12 +389,14 @@ export const CanvasContent: FC<Props> = ({ summary, states, scenarios }) => {
               <CanvasWorld
                 layout={layout}
                 cull={view.cull}
-                selectedId={selectedId}
+                chosen={chosenSet}
                 hits={hitIds}
+                onToggle={toggle}
                 onMeasure={onMeasure}
               />
             )}
           </div>
+          <div ref={frameRef} className={styles.frame} hidden />
         </div>
         {!layout && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
@@ -339,21 +416,29 @@ export const CanvasContent: FC<Props> = ({ summary, states, scenarios }) => {
               onReset={zoomTo100}
               onFit={fitAll}
             />
-            <Minimap layout={layout} selected={selected} view={view} />
+            <Minimap layout={layout} selected={chosen} view={view} />
           </>
         )}
-        {selected && (
+        {chosen.length > 1 && (
+          <GroupPanel
+            ref={panelRef}
+            items={chosen}
+            onClose={() => select(undefined)}
+            onFit={() => focusItems(chosen)}
+          />
+        )}
+        {selected && chosen.length === 1 && (
           <SelectionPanel
             ref={panelRef}
             item={selected}
             density={density}
             onClose={() => select(undefined)}
-            onFit={() => focusItem(selected)}
+            onFit={() => focusItems([selected])}
             onOrigin={
               origin &&
               (() => {
                 select(origin);
-                focusItem(origin);
+                focusItems([origin]);
               })
             }
           />

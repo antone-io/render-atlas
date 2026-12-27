@@ -13,6 +13,20 @@
 .viewport.grabbing .item {
   cursor: grabbing;
 }
+.viewport.framing,
+.viewport.framing .item {
+  cursor: crosshair;
+}
+/* Cadre de sélection (Maj + glisser), en px d'écran : posé à côté du monde, pas dedans. */
+.frame {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 3;
+  border: 1px solid var(--color-brand-border, #8a4dff);
+  background: rgb(138 77 255 / 0.14);
+  pointer-events: none;
+}
 .world {
   position: absolute;
   left: 0;
@@ -43,6 +57,13 @@
 .shapes .pages {
   fill: #5c5c5c;
 }
+/* Captures choisies vues de loin. Taille d'un pixel : un SVG de taille nulle n'est pas dessiné. */
+.shapes.chosen {
+  width: 1px;
+  height: 1px;
+  fill: var(--color-brand-border, #8a4dff);
+  pointer-events: none;
+}
 .item {
   position: absolute;
   background: var(--color-coolgray-100, oklch(20.9% 0 0));
@@ -72,6 +93,23 @@
 .badge.corner {
   top: calc(-10px * var(--iz));
   right: calc(-10px * var(--iz));
+}
+/* Case à cocher : comme le badge, dans l'autre coin. Fond opaque : elle se voit sur toute image. */
+.check {
+  position: absolute;
+  z-index: 1;
+  top: calc(6px * var(--iz));
+  left: calc(6px * var(--iz));
+  display: flex;
+  border-radius: 7px;
+  background: var(--color-card, #121212);
+  box-shadow: 0 0 0 1px var(--color-hairline, rgb(255 255 255 / 0.08));
+  transform: scale(var(--iz));
+  transform-origin: 0 0;
+}
+.check.corner {
+  top: calc(-10px * var(--iz));
+  left: calc(-10px * var(--iz));
 }
 /* Résultat de recherche : anneau clair, distinct de la sélection violette. */
 .item.hit {

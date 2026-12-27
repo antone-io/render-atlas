@@ -22,6 +22,7 @@ import {
   embeddedData,
   isLive,
   LIVE_EVENT,
+  REPORT_EVENT,
   reportUrl,
   viewHref,
   withReport,
@@ -141,18 +142,24 @@ export const AtlasNav: FC = () => {
       cancelled = true;
     };
   }, []);
-  // Relu quand la capture affichée finit : states.json et scenarios.json ont pu arriver.
+  // Relu quand la capture affichée finit ou que le rapport est réécrit : states.json et
+  // scenarios.json ont pu arriver.
   useEffect(() => {
-    const embedded = embeddedData();
-    for (const file of new Set(TABS.map((t) => t.file))) {
-      if (embedded) {
-        setAvailable((prev) => ({ ...prev, [file]: Boolean(embedded[file]) }));
-        continue;
+    const read = () => {
+      const embedded = embeddedData();
+      for (const file of new Set(TABS.map((t) => t.file))) {
+        if (embedded) {
+          setAvailable((prev) => ({ ...prev, [file]: Boolean(embedded[file]) }));
+          continue;
+        }
+        fetch(reportUrl(file), { method: "HEAD", cache: "no-store" })
+          .then((res) => setAvailable((prev) => ({ ...prev, [file]: res.ok })))
+          .catch(() => setAvailable((prev) => ({ ...prev, [file]: false })));
       }
-      fetch(reportUrl(file), { method: "HEAD", cache: "no-store" })
-        .then((res) => setAvailable((prev) => ({ ...prev, [file]: res.ok })))
-        .catch(() => setAvailable((prev) => ({ ...prev, [file]: false })));
-    }
+    };
+    read();
+    window.addEventListener(REPORT_EVENT, read);
+    return () => window.removeEventListener(REPORT_EVENT, read);
   }, [live]);
   const history = useReportHistory(live);
   const versions = settled && view !== "run" && history?.reports.length ? history : null;

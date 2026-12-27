@@ -15,6 +15,9 @@ const SHORTCUTS: [string[], string][] = [
   [["Shift", "0"], "Zoom to 100%"],
   [["Shift", "2"], "Fit selection"],
   [["Double click"], "Fit a capture"],
+  [["Shift", "Click"], "Add or remove a capture (also Ctrl + click)"],
+  [["Shift", "Drag"], "Select with a frame"],
+  [["Right click"], "Menu of a capture or a section"],
   [["/"], "Search (Enter: next, Shift+Enter: previous)"],
   [["Esc"], "Clear selection"],
 ];

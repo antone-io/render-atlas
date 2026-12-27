@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FC, type ReactNode } from "react";
+import type { VariantKey } from "@core/report/states-types";
 import type { StaleReport } from "@core/report/stale-types";
 import { startRefresh, stopRun } from "@/features/launcher/libs/api";
 import { displayedReport, embeddedData, notifyReportChange } from "@/libs/report-source";
@@ -85,10 +86,14 @@ export const StaleProvider: FC<{ children: ReactNode }> = ({ children }) => {
 
   const shown = report?.report ?? null;
   const refresh = useCallback(
-    (pages?: string[]) => {
+    (pages?: string[], variants?: VariantKey[]) => {
       if (!shown) return;
       setError(null);
-      startRefresh({ report: shown, ...(pages ? { pages } : {}) })
+      startRefresh({
+        report: shown,
+        ...(pages ? { pages } : {}),
+        ...(variants ? { variants } : {}),
+      })
         .then(({ refresh: started }) => {
           // Montré tout de suite : le bouton ne reste pas une seconde sans réponse.
           last.current.running = true;

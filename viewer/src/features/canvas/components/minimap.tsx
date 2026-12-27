@@ -14,7 +14,7 @@ const CAPTURE = "#454545";
 const ACCENT = "#a391ff"; // --color-brand-light
 const ACCENT_FILL = "rgb(163 145 255 / 0.14)";
 
-type Props = { layout: CanvasLayout; selected?: CanvasItem; view: CanvasView };
+type Props = { layout: CanvasLayout; selected: CanvasItem[]; view: CanvasView };
 
 /** Mini-carte : fond dessiné une fois par disposition, cadre de la vue redessiné à chaque image. */
 export const Minimap: FC<Props> = ({ layout, selected, view }) => {
@@ -53,9 +53,8 @@ export const Minimap: FC<Props> = ({ layout, selected, view }) => {
       ctx.clearRect(0, 0, mini.width, mini.height);
       ctx.drawImage(base, 0, 0);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      const it = selected;
-      if (it) {
-        ctx.fillStyle = ACCENT;
+      ctx.fillStyle = ACCENT;
+      for (const it of selected) {
         ctx.fillRect(
           (it.x - b.x) * k,
           (it.y - b.y) * k,

@@ -120,6 +120,24 @@ export function badgeSize(item: Pick<CanvasItem, "w" | "h">, z: number): BadgeSi
   return w >= 26 && h >= 16 ? "icon" : null;
 }
 
+/** Place de la case à cocher : dans l'image, ou à cheval sur son coin. */
+export type CheckPlace = "inside" | "corner";
+
+/**
+ * Où poser la case ; null : elle prendrait presque toute l'image, et le clic simple n'aurait plus
+ * de place. Maj + clic marche à toute taille.
+ */
+export function checkPlace(item: Pick<CanvasItem, "w" | "h">, z: number): CheckPlace | null {
+  const [w, h] = [item.w * z, item.h * z];
+  if (w >= 130 && h >= 60) return "inside";
+  return w >= 40 && h >= 24 ? "corner" : null;
+}
+
+/** Point du monde sous un point du canevas (px d'écran, depuis son coin). */
+export function worldPoint(view: View, x: number, y: number): { x: number; y: number } {
+  return { x: (x - view.x) / view.z, y: (y - view.y) / view.z };
+}
+
 /** Cadre d'une capture dans la fenêtre, pour un canevas posé en (left, top). */
 export function onScreen(item: Rect, view: View, left: number, top: number): Rect {
   const { x, y, z } = view;
@@ -129,6 +147,21 @@ export function onScreen(item: Rect, view: View, left: number, top: number): Rec
 /** Capture sous un point du monde ; -1 dans le vide. */
 export function itemAt(items: Rect[], x: number, y: number): number {
   return items.findIndex((it) => x >= it.x && x <= it.x + it.w && y >= it.y && y <= it.y + it.h);
+}
+
+/** Place gardée au-dessus d'un libellé, en px d'écran : il monte depuis son point d'ancrage. */
+export const LABEL_HEIGHT = 30;
+
+/** Section sous un point du monde, son titre compris : il est au-dessus d'elle. */
+export function sectionAt<T extends Rect>(
+  sections: readonly T[],
+  x: number,
+  y: number,
+  z: number,
+): T | undefined {
+  // Même règle que les libellés : taille d'écran constante en zoom arrière.
+  const up = LABEL_HEIGHT / Math.min(z, 1);
+  return sections.find((s) => x >= s.x && x <= s.x + s.w && y >= s.y - up && y <= s.y + s.h);
 }
 
 /** Capture la plus proche du centre de la zone : repère qui ne doit pas bouger à l'écran. */

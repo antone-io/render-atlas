@@ -3,12 +3,12 @@
 /**
  * Menu contextuel. Rendu de Coolify via `@/libs/menu`
  * (panneau opaque `menu`, lignes de 28 px, coche violette à droite pour l'état choisi).
- * Échap est écouté ici.
+ * Échap est écouté ici. Un item avec `items` ouvre un sous-menu, au survol ou au clavier.
  */
 
-import { Check } from "lucide-react";
-import type { ReactNode, RefObject } from "react";
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { Check, ChevronRight } from "lucide-react";
+import type { FC, KeyboardEvent as ReactKeyboardEvent, ReactNode, RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { Button } from "@/components/ui/button";
@@ -21,6 +21,7 @@ import {
   MENU_PANEL_CLASS,
   MENU_SEPARATOR_CLASS,
   menuItemActionProps,
+  submenuPosition,
   type MenuItemTone,
 } from "@/libs/menu";
 
@@ -42,6 +43,8 @@ export interface ContextMenuItem {
   /** Check à droite (état sélectionné) */
   selected?: boolean;
   disabled?: boolean;
+  /** Sous-menu (un seul niveau) : la ligne l'ouvre au lieu d'agir. */
+  items?: ContextMenuItem[];
 }
 
 interface ContextMenuProps {
@@ -71,6 +74,128 @@ const PANEL_CLASS = cn(
   MENU_PANEL_CLASS,
   "fixed z-9999 min-w-40 max-w-80 overflow-hidden animate-fade-in outline-none",
 );
+
+/** Temps pour rejoindre le sous-menu en diagonale, en passant sur les lignes voisines. */
+const SUBMENU_CLOSE_MS = 300;
+
+/** Sous-menu ouvert : sa ligne, et `focus` s'il a été ouvert au clavier (premier item focalisé). */
+type OpenSubmenu = { index: number; row: HTMLElement; focus: boolean };
+
+/** Contenu d'une ligne : icône, libellé, puis coche ou chevron. */
+const RowContent: FC<{ item: ContextMenuItem; toned: boolean }> = ({ item, toned }) => (
+  <>
+    <span className="flex items-center gap-2 min-w-0">
+      {item.icon && <span className={cn("shrink-0", !toned && "text-fg-faint")}>{item.icon}</span>}
+      <span className="truncate">{item.label}</span>
+    </span>
+    {item.selected && <Check className="ml-auto h-3.5 w-3.5 shrink-0 text-brand-light" />}
+    {item.items && <ChevronRight className="ml-auto h-3.5 w-3.5 shrink-0 text-fg-faint" />}
+  </>
+);
+
+const rowClass = (item: ContextMenuItem) => {
+  const tone = item.tone ?? (item.danger ? "danger" : undefined);
+  return cn(MENU_ITEM_CLASS, !item.disabled && tone && TONE_CLASS[tone]);
+};
+const isToned = (item: ContextMenuItem) => Boolean(item.tone ?? item.danger);
+
+/** Ligne qui agit : au menu comme au sous-menu. */
+const ActionRow: FC<{ item: ContextMenuItem; onDone: (viaKeyboard: boolean) => void }> = ({
+  item,
+  onDone,
+}) => (
+  <Button
+    variant="menu"
+    size="auto"
+    fullWidth
+    role="menuitem"
+    aria-current={item.selected || undefined}
+    disabled={item.disabled}
+    {...menuItemActionProps(item, onDone)}
+    className={rowClass(item)}
+  >
+    <RowContent item={item} toned={isToned(item)} />
+  </Button>
+);
+
+/** Ligne qui ouvre un sous-menu : clic, Entrée, Espace ou flèche droite. */
+const SubmenuRow: FC<{
+  item: ContextMenuItem;
+  open: boolean;
+  onOpen: (row: HTMLElement, focus: boolean) => void;
+}> = ({ item, open, onOpen }) => (
+  <Button
+    variant="menu"
+    size="auto"
+    fullWidth
+    role="menuitem"
+    aria-haspopup="menu"
+    aria-expanded={open}
+    disabled={item.disabled}
+    // Un clic au clavier (Entrée, Espace) a un `detail` à 0.
+    onClick={(event) => onOpen(event.currentTarget.parentElement!, event.detail === 0)}
+    onKeyDown={(event) => {
+      if (event.key !== "ArrowRight") return;
+      event.preventDefault();
+      event.stopPropagation();
+      onOpen(event.currentTarget.parentElement!, true);
+    }}
+    className={cn(rowClass(item), open && "bg-hover")}
+  >
+    <RowContent item={item} toned={isToned(item)} />
+  </Button>
+);
+
+/** Panneau du sous-menu, à côté du menu. Flèche gauche : retour à sa ligne. */
+const Submenu: FC<{
+  parent: ContextMenuItem;
+  open: OpenSubmenu;
+  panelRef: RefObject<HTMLDivElement | null>;
+  onEnter: () => void;
+  onBack: () => void;
+  onDone: (viaKeyboard: boolean) => void;
+}> = ({ parent, open, panelRef, onEnter, onBack, onDone }) => {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const { row, focus } = open;
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const panel = panelRef.current;
+    if (!el || !panel) return;
+    const { x, y } = submenuPosition(
+      row.getBoundingClientRect(),
+      panel.getBoundingClientRect(),
+      { width: el.offsetWidth, height: el.offsetHeight },
+      { width: window.innerWidth, height: window.innerHeight },
+    );
+    el.style.left = `${x}px`;
+    el.style.top = `${y}px`;
+  }, [row, panelRef]);
+  useLayoutEffect(() => {
+    if (focus) focusMenuItem(ref.current, "first");
+  }, [focus]);
+  return (
+    <div
+      ref={ref}
+      role="menu"
+      tabIndex={-1}
+      aria-label={parent.label}
+      className={PANEL_CLASS}
+      onPointerEnter={onEnter}
+      onKeyDown={(event) => {
+        if (event.key !== "ArrowLeft") return handleMenuKeyDown(event, ref.current);
+        event.preventDefault();
+        onBack();
+      }}
+    >
+      {parent.items?.map((item) => (
+        <div key={item.label} role="none">
+          {item.separator && <div role="separator" className={MENU_SEPARATOR_CLASS} />}
+          <ActionRow item={item} onDone={onDone} />
+        </div>
+      ))}
+    </div>
+  );
+};
 
 // Dernier clic gauche (capture) : sert à reconnaître le bouton qui vient d'ouvrir le menu.
 let lastClick: { target: Element; at: number } | null = null;
@@ -121,6 +246,12 @@ export default function ContextMenu({
   anchorRef,
 }: ContextMenuProps) {
   const menuRef = useRef<HTMLDivElement | null>(null);
+  // Menu et sous-menu : un clic dans l'un ou l'autre n'est pas un clic dehors.
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const [submenu, setSubmenu] = useState<OpenSubmenu | null>(null);
+  const closeTimer = useRef(0);
+  const keepSubmenu = useCallback(() => window.clearTimeout(closeTimer.current), []);
+  useEffect(() => keepSubmenu, [keepSubmenu]);
   // Élément focalisé avant l'ouverture : il reprend le focus à la fermeture au clavier.
   const previousFocusRef = useRef<HTMLElement | null>(null);
   // Bouton ⋯ qui a ouvert le menu : un nouveau clic dessus ferme le menu.
@@ -129,22 +260,43 @@ export default function ContextMenu({
   // Rend le focus à l'élément d'origine si le focus est encore dans le menu.
   const closeAndRestoreFocus = () => {
     const previous = previousFocusRef.current;
-    const focusInside = Boolean(menuRef.current?.contains(document.activeElement));
+    const focusInside = Boolean(rootRef.current?.contains(document.activeElement));
     onClose();
     if (focusInside && previous?.isConnected) previous.focus({ preventScroll: true });
   };
 
-  // Échap ferme ce menu seul : capture sur window, avant les raccourcis de la page.
-  const closeRef = useRef(closeAndRestoreFocus);
+  const openSubmenu = (index: number, row: HTMLElement, focus: boolean) => {
+    keepSubmenu();
+    setSubmenu((now) => (now?.index === index && !focus ? now : { index, row, focus }));
+  };
+  // Ferme le sous-menu. Son item focalisé disparaît : le focus revient à la ligne qui l'a ouvert.
+  const closeSubmenu = () => {
+    keepSubmenu();
+    if (submenu && !menuRef.current?.contains(document.activeElement))
+      focusMenuItem(submenu.row, "first");
+    setSubmenu(null);
+  };
+  const closeSubmenuSoon = () => {
+    keepSubmenu();
+    closeTimer.current = window.setTimeout(() => closeRef.current(true), SUBMENU_CLOSE_MS);
+  };
+  const shownSubmenu = submenu && items[submenu.index];
+
+  // Échap ferme d'abord le sous-menu, puis ce menu seul : capture sur window, avant les raccourcis de la page.
+  const close = (submenuOnly: boolean) => {
+    if (submenu) closeSubmenu();
+    else if (!submenuOnly) closeAndRestoreFocus();
+  };
+  const closeRef = useRef(close);
   useEffect(() => {
-    closeRef.current = closeAndRestoreFocus;
+    closeRef.current = close;
   });
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       event.stopImmediatePropagation();
       event.preventDefault();
-      closeRef.current();
+      closeRef.current(false);
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
@@ -173,7 +325,7 @@ export default function ContextMenu({
         onClose();
         return;
       }
-      if (menuRef.current && target instanceof Node && !menuRef.current.contains(target)) {
+      if (rootRef.current && target instanceof Node && !rootRef.current.contains(target)) {
         onClose();
       }
     };
@@ -211,49 +363,69 @@ export default function ContextMenu({
     menu.style.top = `${Math.max(0, adjustedY)}px`;
   }, [x, y]);
 
+  const onDone = (viaKeyboard: boolean) => (viaKeyboard ? closeAndRestoreFocus() : onClose());
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
+    // Sous-menu ouvert à la souris : la flèche droite y entre.
+    if (event.key === "ArrowRight" && submenu) {
+      event.preventDefault();
+      setSubmenu({ ...submenu, focus: true });
+    } else handleMenuKeyDown(event, menuRef.current);
+  };
+
   return createPortal(
     <div
-      ref={menuRef}
-      role="menu"
-      data-context-menu=""
-      tabIndex={-1}
-      aria-label={ariaLabel}
-      className={PANEL_CLASS}
-      style={{ left: x, top: y }}
+      ref={rootRef}
+      className="contents"
       onClick={(e) => e.stopPropagation()}
       onMouseDown={(e) => e.stopPropagation()}
       onContextMenu={(e) => e.stopPropagation()}
-      onKeyDown={(event) => handleMenuKeyDown(event, menuRef.current)}
     >
-      {items.map((item, index) => {
-        const tone = item.tone ?? (item.danger ? "danger" : undefined);
-        return (
-          <div key={`${item.label}-${index}`} role="none">
+      <div
+        ref={menuRef}
+        role="menu"
+        data-context-menu=""
+        tabIndex={-1}
+        aria-label={ariaLabel}
+        className={PANEL_CLASS}
+        style={{ left: x, top: y }}
+        onKeyDown={onKeyDown}
+      >
+        {items.map((item, index) => (
+          <div
+            key={`${item.label}-${index}`}
+            role="none"
+            onPointerEnter={(event) => {
+              if (item.items && !item.disabled) openSubmenu(index, event.currentTarget, false);
+              else if (submenu) closeSubmenuSoon();
+            }}
+            onFocus={() => {
+              if (submenu && submenu.index !== index) closeSubmenu();
+            }}
+          >
             {item.separator && <div role="separator" className={MENU_SEPARATOR_CLASS} />}
-            <Button
-              variant="menu"
-              size="auto"
-              fullWidth
-              role="menuitem"
-              aria-current={item.selected || undefined}
-              disabled={item.disabled}
-              {...menuItemActionProps(item, (viaKeyboard) =>
-                viaKeyboard ? closeAndRestoreFocus() : onClose(),
-              )}
-              className={cn(MENU_ITEM_CLASS, !item.disabled && tone && TONE_CLASS[tone])}
-            >
-              <span className="flex items-center gap-2 min-w-0">
-                {item.icon && (
-                  <span className={cn("shrink-0", !tone && "text-fg-faint")}>{item.icon}</span>
-                )}
-                <span className="truncate">{item.label}</span>
-              </span>
-              {item.selected && <Check className="ml-auto h-3.5 w-3.5 shrink-0 text-brand-light" />}
-            </Button>
+            {item.items ? (
+              <SubmenuRow
+                item={item}
+                open={submenu?.index === index}
+                onOpen={(row, focus) => openSubmenu(index, row, focus)}
+              />
+            ) : (
+              <ActionRow item={item} onDone={onDone} />
+            )}
           </div>
-        );
-      })}
-      {footer}
+        ))}
+        {footer}
+      </div>
+      {submenu && shownSubmenu?.items && !shownSubmenu.disabled && (
+        <Submenu
+          parent={shownSubmenu}
+          open={submenu}
+          panelRef={menuRef}
+          onEnter={keepSubmenu}
+          onBack={closeSubmenu}
+          onDone={onDone}
+        />
+      )}
     </div>,
     document.body,
   );

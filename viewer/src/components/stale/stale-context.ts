@@ -1,4 +1,5 @@
 import { createContext, useContext } from "react";
+import type { VariantKey } from "@core/report/states-types";
 import type { StaleReport } from "@core/report/stale-types";
 
 /** Images obsolètes du rapport affiché, et leur rafraîchissement. */
@@ -15,8 +16,8 @@ export type Stale = {
   busy: boolean;
   progress: { done: number; total: number } | null;
   error: string | null;
-  /** Refait ces pages, ou toutes celles qui sont obsolètes. */
-  refresh: (ids?: string[]) => void;
+  /** Refait ces pages, ou toutes celles qui sont obsolètes. `variants` : y ajoute ces états. */
+  refresh: (ids?: string[], variants?: VariantKey[]) => void;
   stop: () => void;
   clearError: () => void;
 };

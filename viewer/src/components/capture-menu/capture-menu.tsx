@@ -1,7 +1,22 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState, type FC } from "react";
-import { Check, Copy, Crosshair, ExternalLink, RefreshCw } from "lucide-react";
+import {
+  Check,
+  Copy,
+  Crosshair,
+  ExternalLink,
+  Focus,
+  Layers,
+  MessageSquare,
+  MousePointer2,
+  PanelTopOpen,
+  Pointer,
+  RefreshCw,
+  SquareStack,
+  type LucideIcon,
+} from "lucide-react";
+import { VARIANT_KEYS, type VariantKey } from "@core/report/states-types";
 import { useStale } from "@/components/stale/stale-context";
 import ContextMenu, { type ContextMenuItem } from "@/components/ui/context-menu";
 import { hasMoved, type Anchor } from "@/libs/anchor";
@@ -19,15 +34,26 @@ export type MenuAt = {
   x: number;
   y: number;
   anchor: Anchor;
-  context: CaptureContext;
+  /** Absent : menu d'une section entière du canevas, sans image à copier. */
+  context?: CaptureContext;
   title: string;
-  /** Page à refaire pour cette image. */
-  pageId?: string;
+  /** Page à refaire pour cette image, ou toutes celles de la section. */
+  pageId?: string | string[];
 };
 type Props = { at: MenuAt | null; onClose: () => void };
 
 // Taille des icônes du menu.
 const ICON = "w-3.5 h-3.5";
+
+/** Sous-menu « Variants » : états capturés pour cette page. */
+const VARIANTS: Array<{ label: string; icon: LucideIcon; keys: VariantKey[] }> = [
+  { label: "Hover", icon: MousePointer2, keys: ["hover"] },
+  { label: "Focus", icon: Focus, keys: ["focus"] },
+  { label: "Active", icon: Pointer, keys: ["active"] },
+  { label: "Open menus", icon: PanelTopOpen, keys: ["open"] },
+  { label: "Tooltips", icon: MessageSquare, keys: ["tooltip"] },
+  { label: "All variants", icon: Layers, keys: [...VARIANT_KEYS] },
+];
 
 /** Appelle `step` à chaque image d'écran. Rend l'arrêt. */
 function everyFrame(step: () => void): () => void {
@@ -38,7 +64,7 @@ function everyFrame(step: () => void): () => void {
   return () => cancelAnimationFrame(frame);
 }
 
-/** Menu d'une capture (clic droit) : copier le contexte, le chemin, ouvrir ou refaire l'image. */
+/** Menu d'une capture (clic droit) : copier le contexte, le chemin, ouvrir ou refaire l'image, ajouter des états. */
 export const CaptureMenu: FC<Props> = ({ at, onClose }) => {
   // Retour court après une copie, à la place du menu fermé.
   const [done, setDone] = useState<{ anchor: Anchor; text: string } | null>(null);
@@ -80,16 +106,17 @@ export const CaptureMenu: FC<Props> = ({ at, onClose }) => {
     void copyText(text).then((ok) => setDone({ anchor, text: ok ? "Copied" : "Copy failed" }));
   };
 
-  let items: ContextMenuItem[] = [];
-  if (at) {
+  const items: ContextMenuItem[] = [];
+  const context = at?.context;
+  if (context) {
     // Dossier du rapport connu en file:// seulement : chemin absolu, sinon relatif.
     const reportDir = reportDirFromUrl(window.location.href);
-    const file = at.context.file;
-    items = [
+    const file = context.file;
+    items.push(
       {
         label: "Copy context",
         icon: <Crosshair className={ICON} />,
-        onClick: () => copy(formatCaptureContext(at.context, reportDir)),
+        onClick: () => copy(formatCaptureContext(context, reportDir)),
       },
       {
         label: "Copy image path",
@@ -104,22 +131,39 @@ export const CaptureMenu: FC<Props> = ({ at, onClose }) => {
         href: file ? reportUrl(file) : undefined,
         target: "_blank",
       },
-    ];
-    const { pageId } = at;
-    // Seulement avec `render-atlas ui` : `view` et file:// ne lancent aucune capture.
-    if (pageId && canRefresh)
-      items.push({
-        label: busy ? "Capture already running" : "Capture again",
+    );
+  }
+  const pages = [at?.pageId ?? []].flat();
+  // Seulement avec `render-atlas ui` : `view` et file:// ne lancent aucune capture.
+  if (pages.length && canRefresh) {
+    const again = context
+      ? "Capture again"
+      : `Capture section again (${pages.length} page${pages.length > 1 ? "s" : ""})`;
+    items.push(
+      {
+        label: busy ? "Capture already running" : again,
         icon: <RefreshCw className={ICON} />,
-        separator: true,
+        separator: Boolean(context),
         disabled: busy,
-        onClick: () => refresh([pageId]),
-      });
+        onClick: () => refresh(pages),
+      },
+      {
+        label: "Variants",
+        icon: <SquareStack className={ICON} />,
+        disabled: busy,
+        items: VARIANTS.map(({ label, icon: Icon, keys }) => ({
+          label,
+          icon: <Icon className={ICON} />,
+          separator: keys.length > 1,
+          onClick: () => refresh(pages, keys),
+        })),
+      },
+    );
   }
 
   return (
     <>
-      {at && (
+      {at && items.length > 0 && (
         <ContextMenu x={at.x} y={at.y} items={items} onClose={onClose} aria-label={at.title} />
       )}
       {done && (

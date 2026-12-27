@@ -79,6 +79,8 @@ export type StateShot = {
 /** Élément de `states.json` : un composant, ses états capturés. */
 export type StateSource = {
   pageId?: string;
+  /** Type de l'élément. */
+  key?: string;
   label: string;
   component: string;
   text?: string;
@@ -685,7 +687,9 @@ function columnsFor(locale: string, viewport: string, sources: Sources): Column[
   for (const it of states)
     for (const key of new Set(it.alsoOn ?? [])) {
       const c = cols.get(key);
-      if (c && key !== it.page.routeKey) (c.also ??= []).push(it);
+      // Page avec sa propre capture du type (`variants`) : elle suffit.
+      const own = it.key !== undefined && c?.states.some((s) => s.key === it.key);
+      if (c && !own && key !== it.page.routeKey) (c.also ??= []).push(it);
     }
   return [...cols.values()];
 }

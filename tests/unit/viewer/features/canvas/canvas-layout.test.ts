@@ -472,6 +472,19 @@ describe("also here: elements captured on another page", () => {
     },
   });
 
+  it("shows the page's own capture of the type instead of an Also here row", () => {
+    const states = [
+      { ...el("Nav", "b", ["a"]), key: "nav" },
+      { ...el("Nav", "a", []), key: "nav" },
+    ];
+    const items = buildCanvas({ results: [pg("a"), pg("b")], states }, () => null)!.items;
+    expect(items.filter((i) => i.title === "Nav · Rest").map((i) => i.view.route)).toEqual([
+      "/a",
+      "/b",
+    ]);
+    expect(items.some((i) => i.origin !== undefined)).toBe(false);
+  });
+
   it("adds an Also here row in each page of alsoOn, linked to the original", () => {
     // La colonne d'origine (b) est à droite de la colonne « Also here » (a).
     const layout = buildCanvas(
@@ -597,7 +610,10 @@ describe("image taken again", () => {
     const unsized = { ...page, width: null, height: null };
     const measured: SizeOf = (key) =>
       key === imageKey(page.file!, "t1") ? { width: 1440, height: 500 } : null;
-    expect(build({ ...unsized, capturedAt: "t1" }, measured)).toMatchObject({ sized: true, h: 500 });
+    expect(build({ ...unsized, capturedAt: "t1" }, measured)).toMatchObject({
+      sized: true,
+      h: 500,
+    });
     expect(build({ ...unsized, capturedAt: "t2" }, measured).sized).toBe(false);
   });
 });

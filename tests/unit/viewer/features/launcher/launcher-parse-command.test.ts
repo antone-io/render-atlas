@@ -97,6 +97,7 @@ describe("parseCommand", () => {
       ["render-atlas view", "not view"],
       ["render-atlas --all && rm x", "Unexpected: &&"],
       ["render-atlas --nope", "Unknown option: --nope"],
+      ["render-atlas --variants hover", "only with render-atlas refresh"],
       ["render-atlas --only", "--only needs a value"],
       ["render-atlas --viewport watch", "--viewport: desktop, tablet, mobile or all"],
       ["render-atlas --scale 4", "--scale: 1, 2 or 3"],

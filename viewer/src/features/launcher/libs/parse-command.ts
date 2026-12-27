@@ -101,6 +101,7 @@ function onlyFields(value: string): Pick<LauncherForm, "only" | "children"> {
 export function parseCommand(text: string, info: LauncherInfo): LauncherForm {
   const { flags, rest } = readFlags(captureArgs(text));
   if (rest.length) throw new Error(`Unexpected: ${rest[0]}`);
+  if (flags.variants !== undefined) throw new Error("--variants: only with render-atlas refresh.");
   if (flags.help) throw new Error("--help starts no capture.");
   if (flags.config && flags.config.replace(/^\.\//, "") !== info.configFile)
     throw new Error(`--config: this launcher uses ${info.configFile}`);

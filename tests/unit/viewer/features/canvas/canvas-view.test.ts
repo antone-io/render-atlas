@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   badgeSize,
   centerOnMini,
+  checkPlace,
   clampZoom,
   interpolate,
   isShown,
@@ -15,10 +16,12 @@ import {
   nextCull,
   onScreen,
   searchItems,
+  sectionAt,
   targetFor,
   visibleRect,
   wheelDelta,
   wheelZoomFactor,
+  worldPoint,
   zoomAt,
   zoomClasses,
   zoomReset,
@@ -194,5 +197,38 @@ describe("onScreen", () => {
       w: 195,
       h: 422,
     });
+  });
+});
+
+describe("checkPlace", () => {
+  it("puts the checkbox in the image, on its corner, or nowhere", () => {
+    expect(checkPlace({ w: 400, h: 300 }, 0.5)).toBe("inside");
+    expect(checkPlace({ w: 100, h: 50 }, 1)).toBe("corner");
+    expect(checkPlace({ w: 100, h: 50 }, 0.3)).toBeNull();
+  });
+});
+
+describe("worldPoint", () => {
+  it("is the reverse of onScreen", () => {
+    const view = { x: 30, y: -20, z: 0.5 };
+    const at = onScreen({ x: 100, y: 200, w: 1, h: 1 }, view, 0, 0);
+    expect(worldPoint(view, at.x, at.y)).toEqual({ x: 100, y: 200 });
+  });
+});
+
+describe("sectionAt", () => {
+  const sections = [
+    { x: 0, y: 0, w: 100, h: 100, id: "a" },
+    { x: 200, y: 0, w: 100, h: 100, id: "b" },
+  ];
+  it("finds the section under the pointer, or nothing between two", () => {
+    expect(sectionAt(sections, 250, 50, 1)?.id).toBe("b");
+    expect(sectionAt(sections, 150, 50, 1)).toBeUndefined();
+  });
+
+  it("includes the title, which keeps its screen size when zoomed out", () => {
+    expect(sectionAt(sections, 50, -20, 1)?.id).toBe("a");
+    expect(sectionAt(sections, 50, -200, 1)).toBeUndefined();
+    expect(sectionAt(sections, 50, -200, 0.1)?.id).toBe("a");
   });
 });
