@@ -1,5 +1,6 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { withRenderPicker } from "@antone-io/render-picker/next";
 import type { NextConfig } from "next";
 import { PHASE_DEVELOPMENT_SERVER } from "next/constants";
 
@@ -17,7 +18,8 @@ export default function config(phase: string): NextConfig {
   if (phase !== PHASE_DEVELOPMENT_SERVER) return { ...base, output: "export", assetPrefix: "." };
   // En dev, le rapport vient du serveur `render-atlas view` : l'export statique interdit les rewrites.
   const target = process.env.ATLAS_DEV_SERVER ?? "http://127.0.0.1:4600";
-  return {
+  // Render Picker : en dev seulement, donc jamais dans l'export publié avec le paquet.
+  return withRenderPicker({
     ...base,
     // Dossier de build propre à chaque serveur de dev : plusieurs `next dev` en même temps.
     distDir: process.env.ATLAS_DIST_DIR ?? ".next",
@@ -32,5 +34,5 @@ export default function config(phase: string): NextConfig {
         { source: "/api/:path*", destination: `${server}/api/:path*` },
       ];
     },
-  };
+  });
 }

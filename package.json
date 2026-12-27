@@ -62,6 +62,7 @@
     "access": "public"
   },
   "devDependencies": {
+    "@antone-io/render-picker": "^0.3.3",
     "@eslint/js": "^10.0.1",
     "@headlessui/react": "2.2.9",
     "@tailwindcss/postcss": "^4.3.5",
