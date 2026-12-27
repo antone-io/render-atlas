@@ -99,6 +99,16 @@ const options = (personas: string[]): CaptureOptions => ({
 const readSummary = (outDir: string) =>
   JSON.parse(readFileSync(path.join(outDir, "summary.json"), "utf8")) as Summary;
 
+/** Visionneuse minimale : les pages du rapport sont écrites comme en vrai. */
+function fakeViewer(): string {
+  const { dir, cleanup } = makeTempDir();
+  temps.push(cleanup);
+  for (const page of ["index", "states/index", "scenarios/index", "canvas/index"])
+    writeFile(dir, `${page}.html`, "<html></html>");
+  writeFile(dir, "_next/app.js", "app");
+  return dir;
+}
+
 describe("runCapture with personas", () => {
   it("creates, uses and revokes one session per persona, in order", async () => {
     const config = setup({ personas: [{ id: "admin" }, { id: "free", label: "Free" }] });
@@ -201,16 +211,6 @@ describe("runCapture with mocks", () => {
 
 describe("runCapture stopped before the end", () => {
   const FOUR = [{ path: "/a" }, { path: "/b" }, { path: "/c" }, { path: "/d" }];
-
-  /** Visionneuse minimale : les pages du rapport sont écrites comme en vrai. */
-  function fakeViewer(): string {
-    const { dir, cleanup } = makeTempDir();
-    temps.push(cleanup);
-    for (const page of ["index", "states/index", "scenarios/index", "canvas/index"])
-      writeFile(dir, `${page}.html`, "<html></html>");
-    writeFile(dir, "_next/app.js", "app");
-    return dir;
-  }
 
   it("keeps the captures already done: summary first, then browser and session", async () => {
     const config = setup({ routes: FOUR, guestRoutes: [] });
@@ -417,6 +417,35 @@ describe("runCapture sources", () => {
     expect(Object.keys(json.pages)).toEqual(["default/desktop/index"]);
     expect(path.resolve(outDir, json.root)).toBe(root);
     expect(stalePages(outDir)).toEqual(["default/desktop/index"]);
+  });
+
+  it("tells during the capture that a page already captured is outdated", async () => {
+    const { dir: root, cleanup } = makeTempDir();
+    temps.push(cleanup);
+    for (const name of ["a", "b"]) writeFile(root, `src/app/${name}/page.tsx`, "before");
+    const routes = [{ path: "/a" }, { path: "/b" }];
+    const config = { ...setup({ routes, guestRoutes: [] }), root };
+    let live = "";
+    let during: string[][] = [];
+    onCapture = async () => {
+      if (events.at(-1) !== "capture - /b") return;
+      await expect
+        .poll(() => existsSync(path.join(live, "sources.json")), { timeout: 4000 })
+        .toBe(true);
+      expect(existsSync(path.join(live, "summary.json"))).toBe(false);
+      during = [stalePages(live)];
+      writeFile(root, "src/app/a/page.tsx", "after");
+      during.push(stalePages(live));
+    };
+    await runCapture(
+      config,
+      options([]),
+      () => undefined,
+      undefined,
+      fakeViewer(),
+      async (dir) => void (live = dir),
+    );
+    expect(during).toEqual([[], ["default/desktop/a"]]);
   });
 
   it("writes no sources.json when no page has a known source, or when it is off", async () => {

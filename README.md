@@ -771,7 +771,8 @@ type ReportInfo = {
 ## Outdated images
 
 An image is **outdated** when the code of its page changed since the capture. The canvas and the Pages
-view then show an "Outdated" badge. Its tooltip names the changed files.
+view then show an "Outdated" badge. Its tooltip names the changed files. The badge also shows while a capture
+is running, on the pages already captured. Wait for the end, or stop the capture, to capture them again.
 
 - **Capture one page again**: click the badge, or "Capture again" in the selection panel of the canvas.
 - **Capture any page again**, outdated or not: right click its image, then "Capture again". It works in

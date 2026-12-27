@@ -390,11 +390,15 @@ export async function runCapture(
     // pas d'image et que le premier en avait une (elle est toujours sur le disque).
     const done = new Map<string, PageResult>();
     const sources = new Map<string, PageSources>();
+    let newSources = false;
     const keep = (r: PageResult, from: PageSources | null) => {
       const key = resultKey(r);
       if (!r.file && done.get(key)?.file) return;
       done.set(key, r);
-      if (r.file && from) sources.set(pageId(r), from);
+      if (r.file && from) {
+        sources.set(pageId(r), from);
+        newSources = true;
+      }
     };
     const makeSummary = (interrupted = false, wanted = (_: PageResult) => true): Summary => {
       const results = [...done.values()]
@@ -510,6 +514,10 @@ export async function runCapture(
         const refresh = () => {
           try {
             writeAtlasData(outDir, liveData(), true);
+            // Dès maintenant : du code modifié pendant la capture rend « Outdated » les images déjà faites.
+            const json = newSources && sourcesJson();
+            if (json) writeJson(path.join(outDir, SOURCES_FILE), json, false);
+            newSources = false;
           } catch {
             // Prochaine écriture dans une seconde.
           }
