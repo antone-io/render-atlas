@@ -15,17 +15,18 @@ Modifier, tester, builder : oui. En fin de tâche, proposer un message de commit
 
 ## Carte des dossiers
 
-| Dossier                      | Contenu                                                                                              |
-| ---------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `src/config/`                | Types de la config (`types.ts`), chargement et valeurs par défaut                                    |
-| `src/capture/`               | Options CLI, liste des captures (`jobs.ts`), navigateur, page, déroulé (`run.ts`)                    |
-| `src/report/`                | Contrat `summary.json` (`types.ts`), état d'une capture (`status.ts`)                                |
-| `src/server/`                | Serveur de la galerie : visionneuse + rapport sous `/atlas/`                                         |
-| `src/adapters/`              | Routes (`next-app`, `next-intl`), session (`laravel-tinker`), `graphql`, `auth`                      |
-| `src/utils/`                 | Petits outils : hôte local, taille PNG, slug, nom de dossier                                         |
-| `src/cli.ts`, `src/index.ts` | Commande `render-atlas`, API publique                                                                |
-| `viewer/`                    | Galerie Next.js, export statique copié dans `dist/viewer`                                            |
-| `tests/`                     | Tests Vitest en miroir de `src/` et `viewer/src/`, un `index.md` par dossier (voir `tests/index.md`) |
+| Dossier                      | Contenu                                                                                                                     |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `src/config/`                | Types de la config (`types.ts`), chargement et valeurs par défaut                                                           |
+| `src/capture/`               | Options CLI, liste des captures (`jobs.ts`), navigateur, page, déroulé (`run.ts`), mocks (`mocks/`)                         |
+| `src/report/`                | Contrat `summary.json` (`types.ts`), état d'une capture (`status.ts`)                                                       |
+| `src/sources/`               | Code suivi de chaque page (`sources.json`), images obsolètes (`stale.ts`), partie utilisée d'un fichier partagé (`used.ts`) |
+| `src/server/`                | Serveur de la galerie : visionneuse + rapport sous `/atlas/`                                                                |
+| `src/adapters/`              | Routes (`next-app`, `next-intl`), session (`laravel-tinker`), `graphql`, `auth`                                             |
+| `src/utils/`                 | Petits outils : hôte local, taille PNG, slug, nom de dossier                                                                |
+| `src/cli.ts`, `src/index.ts` | Commande `render-atlas`, API publique                                                                                       |
+| `viewer/`                    | Galerie Next.js, export statique copié dans `dist/viewer`                                                                   |
+| `tests/`                     | Tests Vitest en miroir de `src/` et `viewer/src/`, un `index.md` par dossier (voir `tests/index.md`)                        |
 
 ## Commandes
 

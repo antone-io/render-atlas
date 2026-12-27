@@ -55,6 +55,9 @@ npx render-atlas view
 
 Every capture keeps its own directory: nothing is overwritten. See [Versions](#versions).
 
+**You change the code of a page?** Its images get an "Outdated" badge. One click captures the page
+again. See [Outdated images](#outdated-images).
+
 **The whole app in one command** (every viewport, hover, focus, open menus, scenarios):
 
 ```bash
@@ -69,21 +72,22 @@ Add `reports/` to your `.gitignore`.
 render-atlas [capture] [options]     capture every route, write summary.json
 render-atlas view [report-dir]       serve the gallery on 127.0.0.1 (latest report by default)
 render-atlas report [report-dir]     write the gallery pages again (after a package update)
+render-atlas refresh [report-dir] [page…]   capture again the pages whose code changed (or these pages)
 render-atlas ui                      launcher page: pick options, run a capture, open its gallery
 ```
 
 | Option                        | Command | Effect                                                                                                                                                                                                                                              |
 | ----------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `--only <text>\|<route>$[,…]` | capture | Routes or page paths containing `<text>`, or exactly `<route>` (with a trailing `$`). A pasted page URL captures that page and its child pages, with the values of the URL (`[slug]`); with a trailing `$`, the page alone. Comma: several filters. |
-| `--all`                       | capture | The whole app: same as `--viewport all --states`, plus `--scenarios` when the config has some. An explicit flag wins. See [The whole app](#the-whole-app). |
-| `--name <text>`               | capture | Name of this version, shown in the gallery and added to its directory (80 characters max). See [Versions](#versions). |
+| `--all`                       | capture | The whole app: same as `--viewport all --states`, plus `--scenarios` when the config has some. An explicit flag wins. See [The whole app](#the-whole-app).                                                                                          |
+| `--name <text>`               | capture | Name of this version, shown in the gallery and added to its directory (80 characters max). See [Versions](#versions).                                                                                                                               |
 | `--locale <code>\|all`        | capture | Locales from the config. Default: the first one.                                                                                                                                                                                                    |
 | `--viewport <name>\|all`      | capture | Viewports from the config. Default: `desktop`.                                                                                                                                                                                                      |
 | `--workers <n>`               | capture | Parallel pages. Default: half the CPU cores, max 4.                                                                                                                                                                                                 |
 | `--scale 1\|2\|3`             | capture | Device scale factor. Default: `2`.                                                                                                                                                                                                                  |
-| `--persona <id>\|all`         | capture | Personas (test accounts) of the config, one session each. Comma list allowed. Default: the first persona, or none without `personas`. See [Personas](#personas).                                                                                   |
+| `--persona <id>\|all`         | capture | Personas (test accounts) of the config, one session each. Comma list allowed. Default: the first persona, or none without `personas`. See [Personas](#personas).                                                                                    |
 | `--config <file>`             | all     | Config file. Default: `render-atlas.config.mjs` (also `.js`, `.ts`, `.mts`).                                                                                                                                                                        |
-| `--port <n>`                  | all     | Port of the gallery server. Default: `4600`, or the next free port if taken.                                                                                                                                                             |
+| `--port <n>`                  | all     | Port of the gallery server. Default: `4600`, or the next free port if taken.                                                                                                                                                                        |
 | `--no-serve`                  | capture | No live gallery server. The `file://` links stay live too.                                                                                                                                                                                          |
 | `--help`                      | all     | Show the help.                                                                                                                                                                                                                                      |
 
@@ -135,9 +139,12 @@ A page to run captures without the command line:
 
 - `/`: pick the routes (`--only`), locales, viewports, accounts (`--persona`, when the config has
   `personas`), workers, scale, `--states` and its limits, `--scenarios`, a version name (`--name`). Start the capture, follow its log live, stop it, then open its gallery.
+  The command under the options can be edited: type or paste a `render-atlas` command, the options
+  follow, and Enter runs it. `--no-serve` and `--port` have no effect there.
 - `/pages/`, `/states/`, `/scenarios/`, `/canvas/`: the gallery, served under `/atlas/`. During a
   run, they show the running capture and reload its data every second (new pages and
-  screenshots appear live, "Live capture" in the header). Otherwise, the latest report.
+  screenshots appear live, "Live capture" in the header). Otherwise, the latest report,
+  also when the capture ran in another terminal (reload the page to see it).
   The run panel links to the live gallery and canvas (new tab, the log keeps running).
 
 Each run is `render-atlas capture … --no-serve` in a child process, one at a time. The options are
@@ -145,40 +152,42 @@ checked like CLI flags. Stop sends Ctrl+C to the capture (its pages are kept, th
 is revoked), then kills it after 10 s. Ctrl+C on `ui`, or closing its terminal, stops the running
 capture first.
 
-The page talks to a small JSON API (`/api/launcher`, `/api/run`, `/api/stop`). It answers
+The page talks to a small JSON API (`/api/launcher`, `/api/run`, `/api/refresh`, `/api/stop`). It answers
 only requests for `127.0.0.1:<port>` or `localhost:<port>`. A `POST` must be JSON, from the
-page itself (no other site can start a capture). Only `capture` can run, never a shell.
+page itself (no other site can start a capture). Only `capture` and `refresh` can run, never a shell.
 
 ## Config reference
 
 `render-atlas.config.mjs` exports a default object. `defineConfig` only adds types.
 Relative paths start from the directory of the config file.
 
-| Field          | Type                                                                       | Default                                        | Effect                                                                                      |
-| -------------- | -------------------------------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `baseUrl`      | `string`                                                                   | required                                       | Address of the local app: `http://my-app.localhost`.                                        |
-| `routes`       | `AtlasRoute[]` or `(ctx) => AtlasRoute[]`                                  | required                                       | Routes to capture, or an adapter (`nextAppRoutes`, `nextIntlRoutes`).                       |
-| `allowedHosts` | `string[]`                                                                 | `localhost`, `127.0.0.1`, `::1`, `*.localhost` | Hosts `baseUrl` may use. When set, replaces the default list.                               |
-| `outDir`       | `string`                                                                   | `reports/screenshots`                          | Report directory.                                                                           |
-| `locales`      | `string[]`                                                                 | one locale, `default`                          | Locales. The first one is the default locale.                                               |
-| `localePrefix` | `"as-needed" \| "always" \| "never"`                                       | `"as-needed"`                                  | Locale prefix in the URL, same rules as next-intl.                                          |
-| `viewports`    | `Record<string, { width, height }>`                                        | `desktop` 1440×900, `mobile` 390×844           | Screen sizes.                                                                               |
-| `defaults`     | `{ locales?, viewports?, personas?, workers?, scale?, statesMax?, statesTime? }` | none                                     | Values of the CLI options when the flag is missing. See [Screenshot settings](#screenshot-settings). |
-| `screenshot`   | `ScreenshotSettings`                                                       | see below                                      | Settings of every capture. See [Screenshot settings](#screenshot-settings).                 |
-| `screenshotRoutes` | `Record<string, ScreenshotSettings>`                                   | `{}`                                           | Settings of some routes, on top of `screenshot`.                                            |
-| `guestRoutes`  | `string[]`                                                                 | `[]`                                           | Routes opened without session (login, sign-up…).                                            |
-| `skipRoutes`   | `Record<string, string>`                                                   | `{}`                                           | Routes not captured, with the reason: `{ "/reset-password": "token required" }`.            |
-| `personas`     | `{ id, label?, ...any }[]`                                                 | none                                           | Test accounts: one session per persona, files under `<id>/`. See [Personas](#personas).     |
-| `session`      | `{ create(persona?), revoke?(session) }`                                   | none                                           | Session created before the run (one per persona), revoked at the end (`laravelTinker`…).    |
-| `data`         | `(session, persona?) => SampleData`                                        | `{}`                                           | Local data read once per session, after it (slugs, ids).                                    |
-| `segments`     | `(segment, { route, data, session, persona? }) => string[] \| { skip } \| undefined` | none                               | Values of a dynamic segment, or the reason to skip the route.                               |
-| `auth`         | `(session, data, { baseUrl, persona? }) => { cookies?, localStorage? }`    | none                                           | Browser state set before each page with session.                                            |
-| `ignore`       | `string[]`                                                                 | `[]`                                           | Selectors hidden on every capture (dev tools, overlays).                                    |
-| `loading`      | `string[]`                                                                 | `[]`                                           | Selectors of a visible loader (skeleton, spinner). The capture waits until none is visible. |
-| `demoLoaders`  | `string[]`                                                                 | `[]`                                           | Route prefixes where loaders are shown on purpose (a styleguide): they do not block.        |
-| `requests`     | `string[]`                                                                 | all fetch and XHR                              | URL parts of the requests to wait for: `["/graphql"]`.                                      |
-| `ignoreErrors` | `string[]`                                                                 | `[]`                                           | Parts of known error messages (JS, console, requests): no warning, no retry of the page.    |
-| `statesFrames` | `boolean`                                                                  | `false`                                        | `--states` also reads the content of visible iframes. Off: only the page and its overlays.  |
+| Field              | Type                                                                                 | Default                                        | Effect                                                                                                                             |
+| ------------------ | ------------------------------------------------------------------------------------ | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `baseUrl`          | `string`                                                                             | required                                       | Address of the local app: `http://my-app.localhost`.                                                                               |
+| `routes`           | `AtlasRoute[]` or `(ctx) => AtlasRoute[]`                                            | required                                       | Routes to capture, or an adapter (`nextAppRoutes`, `nextIntlRoutes`).                                                              |
+| `allowedHosts`     | `string[]`                                                                           | `localhost`, `127.0.0.1`, `::1`, `*.localhost` | Hosts `baseUrl` may use. When set, replaces the default list.                                                                      |
+| `outDir`           | `string`                                                                             | `reports/screenshots`                          | Report directory.                                                                                                                  |
+| `locales`          | `string[]`                                                                           | one locale, `default`                          | Locales. The first one is the default locale.                                                                                      |
+| `localePrefix`     | `"as-needed" \| "always" \| "never"`                                                 | `"as-needed"`                                  | Locale prefix in the URL, same rules as next-intl.                                                                                 |
+| `viewports`        | `Record<string, { width, height }>`                                                  | `desktop` 1440×900, `mobile` 390×844           | Screen sizes.                                                                                                                      |
+| `defaults`         | `{ locales?, viewports?, personas?, workers?, scale?, statesMax?, statesTime? }`     | none                                           | Values of the CLI options when the flag is missing. See [Screenshot settings](#screenshot-settings).                               |
+| `screenshot`       | `ScreenshotSettings`                                                                 | see below                                      | Settings of every capture. See [Screenshot settings](#screenshot-settings).                                                        |
+| `screenshotRoutes` | `Record<string, ScreenshotSettings>`                                                 | `{}`                                           | Settings of some routes, on top of `screenshot`.                                                                                   |
+| `guestRoutes`      | `string[]`                                                                           | `[]`                                           | Routes opened without session (login, sign-up…).                                                                                   |
+| `skipRoutes`       | `Record<string, string>`                                                             | `{}`                                           | Routes not captured, with the reason: `{ "/reset-password": "token required" }`.                                                   |
+| `personas`         | `{ id, label?, ...any }[]`                                                           | none                                           | Test accounts: one session per persona, files under `<id>/`. See [Personas](#personas).                                            |
+| `session`          | `{ create(persona?), revoke?(session) }`                                             | none                                           | Session created before the run (one per persona), revoked at the end (`laravelTinker`…).                                           |
+| `data`             | `(session, persona?) => SampleData`                                                  | `{}`                                           | Local data read once per session, after it (slugs, ids).                                                                           |
+| `segments`         | `(segment, { route, data, session, persona? }) => string[] \| { skip } \| undefined` | none                                           | Values of a dynamic segment, or the reason to skip the route.                                                                      |
+| `auth`             | `(session, data, { baseUrl, persona? }) => { cookies?, localStorage? }`              | none                                           | Browser state set before each page with session.                                                                                   |
+| `ignore`           | `string[]`                                                                           | `[]`                                           | Selectors hidden on every capture (dev tools, overlays).                                                                           |
+| `loading`          | `string[]`                                                                           | `[]`                                           | Selectors of a visible loader (skeleton, spinner). The capture waits until none is visible. It also waits while `<main>` is empty. |
+| `demoLoaders`      | `string[]`                                                                           | `[]`                                           | Route prefixes where loaders are shown on purpose (a styleguide), or where `<main>` stays empty: they do not block.                |
+| `requests`         | `string[]`                                                                           | all fetch and XHR                              | URL parts of the requests to wait for: `["/graphql"]`.                                                                             |
+| `ignoreErrors`     | `string[]`                                                                           | `[]`                                           | Parts of known error messages (JS, console, requests): no warning, no retry of the page.                                           |
+| `mocks`            | `Record<string, Mocks>`                                                              | `{}`                                           | Fake API responses per canonical route. See [Mocked responses](#mocked-responses).                                                 |
+| `statesFrames`     | `boolean`                                                                            | `false`                                        | `--states` also reads the content of visible iframes. Off: only the page and its overlays.                                         |
+| `sources`          | `{ appDir?, include? } \| false`                                                     | `src/app`, else `app`                          | Code tracked to find the outdated images. See [Outdated images](#outdated-images).                                                 |
 
 A route is `{ path, localized? }`: `path` is the canonical route with segments in brackets
 (`/projects/[slug]`), `localized` gives the path per locale when it differs
@@ -202,15 +211,15 @@ export default defineConfig({
 });
 ```
 
-| Setting       | Type                | Default   | Effect                                                                                                        |
-| ------------- | ------------------- | --------- | ------------------------------------------------------------------------------------------------------------- |
-| `fullPage`    | `boolean`           | `true`    | The whole page, or only the part visible on the screen.                                                       |
+| Setting       | Type                | Default   | Effect                                                                                                         |
+| ------------- | ------------------- | --------- | -------------------------------------------------------------------------------------------------------------- |
+| `fullPage`    | `boolean`           | `true`    | The whole page, or only the part visible on the screen.                                                        |
 | `colorScheme` | `"light" \| "dark"` | `"light"` | Value of `prefers-color-scheme`. An app that keeps its theme in a cookie or localStorage needs `auth` instead. |
-| `waitFor`     | `string`            | none      | Selector that must be visible before the capture. Still missing at the end of `timeoutMs`: a warning.         |
-| `scroll`      | `boolean`           | `false`   | Scrolls the window to the bottom first: lazy images, sections shown on scroll.                                |
-| `delayMs`     | `number`            | `0`       | Pause just before the capture, in ms.                                                                         |
-| `timeoutMs`   | `number`            | `40000`   | Longest wait for a quiet page, then for `waitFor`, in ms.                                                     |
-| `hide`        | `string[]`          | `[]`      | Selectors hidden on the page, added to `ignore`.                                                              |
+| `waitFor`     | `string`            | none      | Selector that must be visible before the capture. Still missing at the end of `timeoutMs`: a warning.          |
+| `scroll`      | `boolean`           | `false`   | Scrolls the window to the bottom first: lazy images, sections shown on scroll.                                 |
+| `delayMs`     | `number`            | `0`       | Pause just before the capture, in ms.                                                                          |
+| `timeoutMs`   | `number`            | `40000`   | Longest wait for a quiet page, then for `waitFor`, in ms.                                                      |
+| `hide`        | `string[]`          | `[]`      | Selectors hidden on the page, added to `ignore`.                                                               |
 
 Full-page captures also draw the sections in `content-visibility: auto`, which the browser leaves
 empty off screen.
@@ -310,8 +319,8 @@ auth: combineAuth(
 `cookieAuth` options: `name`, `value(session, data)`, `domains?`, `expires?(session)` (Unix
 seconds), `httpOnly?` (default `true`).
 
-Also exported: `scanAppRoutes`, `parsePathnames`, `toSlug`, `statusOf`, `STATUS`, and the types
-(`AtlasConfig`, `AtlasRoute`, `ScreenshotSettings`, `CaptureDefaults`, `Summary`, `PageResult`…).
+Also exported: `scanAppRoutes`, `parsePathnames`, `toSlug`, `statusOf`, `STATUS`, `pageId`, and the types
+(`AtlasConfig`, `AtlasRoute`, `ScreenshotSettings`, `SourcesSettings`, `SourcesJson`, `CaptureDefaults`, `Summary`, `PageResult`…).
 
 A real-world config (next-intl routes, Laravel session, GraphQL data, cookie + localStorage auth):
 
@@ -394,11 +403,12 @@ export default defineConfig({
 });
 ```
 
-| Config field  | Type                                 | Default | Effect                                                                                  |
-| ------------- | ------------------------------------ | ------- | --------------------------------------------------------------------------------------- |
-| `scenarios`   | `Record<string, Scenario[]>`         | `{}`    | Scenarios per canonical route (`/projects/[slug]`).                                     |
-| `messages`    | `(locale) => object` (sync or async) | none    | App texts per locale, read once per locale. Resolves the `{ t: "a.b.c" }` texts.        |
-| `allowWrites` | `string[]`                           | `[]`    | Writes let through. `/…`: part of the URL path. Other entries: GraphQL operation names. |
+| Config field  | Type                                 | Default | Effect                                                                                                         |
+| ------------- | ------------------------------------ | ------- | -------------------------------------------------------------------------------------------------------------- |
+| `scenarios`   | `Record<string, Scenario[]>`         | `{}`    | Scenarios per canonical route (`/projects/[slug]`).                                                            |
+| `messages`    | `(locale) => object` (sync or async) | none    | App texts per locale, read once per locale. Resolves the `{ t: "a.b.c" }` texts.                               |
+| `mocks`       | `Record<string, Mocks>`              | `{}`    | Fake API responses per route. A scenario takes its own `mocks` too. See [Mocked responses](#mocked-responses). |
+| `allowWrites` | `string[]`                           | `[]`    | Writes let through. `/…`: part of the URL path. Other entries: GraphQL operation names.                        |
 
 **Steps** (`action`):
 
@@ -479,6 +489,8 @@ type ScenarioRecord = {
   status: "ok" | "failed";
   steps: ScenarioStepRecord[];
   blocked: string[]; // "mutation DeleteSite", "POST /api/sites"
+  mocks?: string[]; // mocked responses the page received
+  warnings?: string[]; // "mock never called: GetSite"
   error?: string; // invalid scenario, or reload failed: no step played
   ms?: number;
 };
@@ -502,6 +514,85 @@ goes to `blocked`.
 
 Types exported for configs: `Scenario`, `ScenarioStep`, `ScenarioTarget`, `ScenarioText`,
 `ScenariosReport`, `ScenarioRecord`, `ScenarioStepRecord`.
+
+## Mocked responses
+
+Some screens need data that your local database does not have: an invitation to accept, a transfer
+to confirm, a page behind an e-mail token. `mocks` answers some API requests of the page with fake
+data. The key is a GraphQL operation name, or a method and a path for REST:
+
+```js
+export default defineConfig({
+  // …
+  // Per canonical route: the page capture, its states and its scenarios.
+  segments: (segment) => (segment === "[token]" ? ["demo-token"] : undefined),
+  mocks: {
+    "/invite/[token]": {
+      // Function: gets the real response and the `data` of the config, returns the new body.
+      GetInvitation: (real, { data }) => ({
+        data: { invitation: { id: "1", email: data.user.email, team: { id: "1", name: "Acme" } } },
+      }),
+      // Fixed data: the real request is not sent.
+      "GET /api/plan": { name: "agency" },
+    },
+  },
+  scenarios: {
+    "/projects": [
+      {
+        name: "invitation",
+        title: "Invitation received",
+        // Per scenario: set before the page reloads, removed at the end.
+        mocks: {
+          Notifications: (real) => {
+            real.data.invitations.push({ id: "1", team: { id: "1", name: "Acme" } });
+            return real;
+          },
+          AcceptInvitation: { data: { acceptInvitation: { id: "1" } } },
+        },
+        steps: [
+          { action: "expectText", text: "Acme" },
+          { action: "capture", name: "popup" },
+        ],
+      },
+    ],
+  },
+});
+```
+
+| Point         | Detail                                                                                                                             |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Key           | `GetInvitation`, or `GET /api/plan`: upper case method, exact path without query. A query string in the request is ignored         |
+| Reply         | The whole JSON body, sent with HTTP 200. GraphQL: `{ data: … }`, or `{ errors: […] }` to show an error                             |
+| Fixed data    | The real request is not sent. Works for reads and writes                                                                           |
+| Function      | `(real, { data }) => body`, sync or async. The real request is sent to a local host only, without following a redirect. Reads only |
+| Priority      | A scenario adds its mocks to the ones of its route, and wins on the same key                                                       |
+| GraphQL batch | Only the operations without fixed data are sent, then the answers are put back in order                                            |
+| Other origin  | CORS headers are set for the page, cookies included                                                                                |
+
+Give every field the query asks for: with a missing field, Apollo (for example) can return no data.
+
+**Mistakes are visible.** A badly shaped mock stops the run (`mocks`) or its scenario (`scenarios`)
+with a clear message. A mock that is never called gives the warning `mock never called: <name>`, on
+the page or on the scenario. If a function throws, or returns nothing, the request fails and a
+warning says why: the real response is never used instead. The gallery shows a **Mocked** badge on
+the captures that received fake data. The report holds the names of the mocks, not their data.
+
+**Writes.** The write guard and the destructive label check do not change. A mutation with fixed
+data is answered and never reaches the server. A function on a write is refused, even with
+`allowWrites`, because it needs the real request.
+
+**Limits**
+
+- **Only the requests of the browser.** A page that reads its data on the server (React Server
+  Components, `getServerSideProps`, `generateMetadata`, middleware) does not see the mocks. Use local
+  data (a seeder) for it.
+- GraphQL is read from JSON `POST` bodies with a `query` text: no GraphQL over `GET`, no persisted
+  query without its text, no file upload, no WebSocket subscription. Requests of a service worker
+  are not seen.
+- A function sends the cookies of the API host, also those that `SameSite` keeps out of a
+  cross-site request.
+
+Types exported for configs: `Mocks`, `MockReply`, `MockContext`.
 
 ## Personas
 
@@ -533,17 +624,17 @@ export default defineConfig({
 });
 ```
 
-| Point            | Detail                                                                                                     |
-| ---------------- | ---------------------------------------------------------------------------------------------------------- |
-| Persona          | `id` (kebab-case, unique, folder name), `label` (written in `summary.json`), any other field for your adapters |
-| `--persona`      | `admin`, `admin,agency` or `all`. Default: the first persona                                               |
-| Adapters         | `session.create(persona)`, `data(session, persona)`, `segments(…, { persona })`, `auth(…, { persona })`    |
-| Guest pages      | Captured with the first persona only (no session, same page for everyone)                                  |
-| States           | An element type is captured once per persona (a plan can show other buttons)                               |
-| Files            | `<persona>/<locale>/<viewport>/<route>.png`, `states/<persona>/…`, `scenarios/<persona>/…`                |
-| JSON             | `persona` on each `PageResult`, `StatesItem`, `StatesPage` and `ScenarioRecord`                          |
-| `summary.json`   | `options.personas` (ids of the run) and `personas` (`{ id, label }`, in order)                              |
-| Gallery          | "Account" filter in Pages, States and Scenarios. Canvas: the persona joins the locale (`fr · agency`)       |
+| Point          | Detail                                                                                                         |
+| -------------- | -------------------------------------------------------------------------------------------------------------- |
+| Persona        | `id` (kebab-case, unique, folder name), `label` (written in `summary.json`), any other field for your adapters |
+| `--persona`    | `admin`, `admin,agency` or `all`. Default: the first persona                                                   |
+| Adapters       | `session.create(persona)`, `data(session, persona)`, `segments(…, { persona })`, `auth(…, { persona })`        |
+| Guest pages    | Captured with the first persona only (no session, same page for everyone)                                      |
+| States         | An element type is captured once per persona (a plan can show other buttons)                                   |
+| Files          | `<persona>/<locale>/<viewport>/<route>.png`, `states/<persona>/…`, `scenarios/<persona>/…`                     |
+| JSON           | `persona` on each `PageResult`, `StatesItem`, `StatesPage` and `ScenarioRecord`                                |
+| `summary.json` | `options.personas` (ids of the run) and `personas` (`{ id, label }`, in order)                                 |
+| Gallery        | "Account" filter in Pages, States and Scenarios. Canvas: one line per account in each section (`fr · agency`)  |
 
 Without `personas`, nothing changes: one session, no `persona` field, same paths.
 
@@ -560,6 +651,8 @@ reports/screenshots/
     ├── atlas-data.js     the JSON files, loaded by the pages (file:// blocks fetch)
     ├── _next/            JS and CSS of the gallery
     ├── summary.json
+    ├── sources.json      the code of each page (paths and hashes)
+    ├── _refresh/         images of the refreshed pages, one directory per refresh
     ├── fr/
     │   ├── desktop/
     │   │   ├── index.png
@@ -569,6 +662,7 @@ reports/screenshots/
 ```
 
 A directory is never reused: a second capture in the same minute goes to `2026-12-05_2130-2`.
+`render-atlas refresh` updates the JSON files of a report, but its old images stay on the disk.
 
 `summary.json` is the **public contract** of the package: the gallery reads it, and your own tools
 can too. Adding a field is allowed; removing or renaming one bumps `version`.
@@ -580,7 +674,18 @@ type Summary = {
   interrupted?: boolean; // stopped before the end: partial results
   startedAt: string; // ISO date
   baseUrl: string;
-  options: { locales; viewports; only; workers; states; scenarios; scale; personas? };
+  options: {
+    locales;
+    viewports;
+    only;
+    workers;
+    states;
+    statesMax?;
+    statesTime?;
+    scenarios;
+    scale;
+    personas?;
+  };
   personas?: { id: string; label: string }[]; // with personas only
   durationMs: number;
   counts: { ok; failed; loading; skipped };
@@ -596,15 +701,18 @@ type PageResult = {
   url: string;
   persona?: string; // with personas only
   file: string | null; // PNG path, relative to the report directory
+  capturedAt?: string; // ISO date of the image: a retried page writes the same file again
   width?: number | null; // CSS size of the capture
   height?: number | null;
   status?: number; // HTTP status
   finalUrl?: string;
+  mocks?: string[]; // mocked responses the page received before the capture
   warnings?: string[]; // "redirected to /login", "empty page", "JS error: …"
-  loading?: boolean; // a loader was still visible
+  loading?: boolean; // a loader was still visible, or <main> was still empty
   ok: boolean;
   error?: string;
   ms: number;
+  refreshedAt?: string; // ISO date, page captured again by `render-atlas refresh`
 };
 ```
 
@@ -638,7 +746,8 @@ The server gives the same data to your tools, read-only, on `127.0.0.1`:
 | ------------------------ | ----------------------------------------------------------------------------------------- |
 | `/api/reports`           | `{ version: 1, current, reports }`: every readable report, the latest first               |
 | `/reports/<id>/<file>`   | A JSON or PNG file of this report. `<id>`: its directory name                             |
-| `/atlas/<file>`          | The same for the current report (`current`)                                                |
+| `/atlas/<file>`          | The same for the current report (`current`)                                               |
+| `/api/stale?report=<id>` | The pages whose code changed since their capture, with the files. Default: current report |
 
 ```ts
 type ReportInfo = {
@@ -654,6 +763,66 @@ type ReportInfo = {
   live?: boolean; // being captured by this server
 };
 ```
+
+## Outdated images
+
+An image is **outdated** when the code of its page changed since the capture. The canvas and the Pages
+view then show an "Outdated" badge. Its tooltip names the changed files.
+
+- **Capture one page again**: click the badge, or "Capture again" in the selection panel of the canvas.
+- **Capture any page again**, outdated or not: right click its image, then "Capture again". It works in
+  Pages, States, Scenarios and the canvas. The whole page is captured again, with its states and scenarios.
+- **Refresh all**: the button in the toolbar gives the number of images.
+- **See only these images**: the "Outdated" filter.
+
+A refresh uses the same locale, viewport, account, scale, states and scenarios as the first capture.
+Each page enters the report as soon as it is captured: its "Refreshing" badge goes away and the new image
+shows, while the others wait. Your site must be running. If a page fails, its previous image stays. The badge is a plain label with
+`render-atlas view`, which starts no capture. There is no badge with `file://`.
+
+The same from the command line:
+
+```bash
+npx render-atlas refresh                                   # latest report, every outdated page
+npx render-atlas refresh reports/screenshots/2026-12-05_2130 fr/desktop/pricing
+```
+
+A page id is `[persona/]locale/viewport/routeKey` (`pageId(result)`). Exit code: `1` when a page kept its
+previous image.
+
+**What is tracked.** The page file, its layouts and templates, and every file they import: relative
+paths, `tsconfig.json` aliases, styles, `import()`, the messages of the locale, the version of each
+package. The content is compared, not the date: an uncommitted change counts, a file put back as it was
+does not. A layout used by every page makes every page outdated: the tooltip of "Refresh all" shows
+this cause.
+
+**Shared files.** Two kinds of file are used by every page, but not in full. Only the part that a page
+uses counts for this page:
+
+- **Style sheets (`.css`)**: the rules whose classes are in the code of the page, with the variables and
+  the animations they read, and the Tailwind theme values and utilities. A rule without a class (`body`,
+  `button`) counts for every page.
+- **Messages of a locale** (`messages/en.json`, `messages/en/cart.json`): the keys written in the code,
+  in full or as a namespace and a key. A computed key (`t(item.label)`) counts for its whole namespace.
+
+When in doubt (unreadable file, Sass, name built in the code), more counts, not less.
+
+`sources.json` holds the paths and the hashes of the files, never their content. `.env*` files are never read.
+
+```js
+sources: {
+  appDir: "web/src/app", // default: src/app, else app
+  include: ["content"], // files read without an import, tracked for every page
+},
+```
+
+`sources: false` turns the tracking off.
+
+**Limits.** Next.js App Router only. Not tracked: data of your API, images of `public/`, the
+render-atlas config and its scenarios. A class name or a message key that only your API knows is not seen
+in a shared file. A report made before this feature has no hash: its images are never called outdated, and
+the canvas panel says "Unknown". A report made before the "Shared files" rule compares these files in
+full, until its pages are captured again.
 
 ## States
 
@@ -745,10 +914,18 @@ PNG files: `states/<locale>/<viewport>/<routeKey>/<file>-<state>.png`.
 ## Canvas
 
 The gallery has a **Canvas** tab (`canvas.html`): every capture of the report in one infinite,
-zoomable world, like a Figma page. One layout per locale and viewport. Each route is a section,
-side by side: the full page on top, then its scenarios (one row per scenario), then its interaction
-states (one row per element, shown at 200 %). Without `states.json` or `scenarios.json`, the canvas
-shows the pages only.
+zoomable world, like a Figma page. All accounts, locales and viewports are there at once. The only
+filter is "Outdated" (see [Outdated images](#outdated-images)).
+
+- **Areas**: routes that share their first segment are together (`/projects`), single routes are in
+  "Other pages".
+- **Sections**: one per route. The full pages are on top, in a grid: one line per locale (and
+  account), one column per viewport.
+- **Below the pages**: the scenarios, then the interaction states, one band per view (`mobile · fr`).
+  Small elements are shown at 200 %. Without `states.json` or `scenarios.json`, there are pages only.
+
+From far away, small captures are plain shapes: the images load when you zoom in. Search takes
+several words, in any order: `projects mobile fr`.
 
 | Action                          | Effect                                      |
 | ------------------------------- | ------------------------------------------- |
@@ -762,7 +939,8 @@ shows the pages only.
 | `Esc`                           | Close the menu, then clear the selection    |
 | Minimap (bottom right)          | Click or drag to move the view              |
 
-The capture menu has **Copy context**, **Copy image path** and **Open image**. Copy context writes
+The capture menu has **Copy context**, **Copy image path**, **Open image** and, with `render-atlas ui`,
+**Capture again** (see [Outdated images](#outdated-images)). Copy context writes
 the same text format as Render Picker (`[renderAtlas]`, then one `Key: value` line per known field),
 ready to paste to an agent. `File:` (absolute path) is there only when the page is opened with
 `file://`:
@@ -800,6 +978,8 @@ The run opens a real session on your app, often an admin one. So:
   its own: give it a short life (1 h).
 - **The gallery server listens on `127.0.0.1` only**, and serves nothing outside the viewer and the
   reports (links that leave a report are refused). The API, `/atlas/` and `/reports/` refuse other hosts and other sites.
+- **A mocked write never reaches the server**, and a mock function never sends a write
+  (see [Mocked responses](#mocked-responses)).
 - Keep secrets out of the config file: read them from `process.env`.
 
 ## Roadmap
@@ -823,7 +1003,7 @@ at that server:
 
 ```bash
 npx render-atlas view                                    # report on http://127.0.0.1:4600
-ATLAS_DEV_SERVER=http://127.0.0.1:4600 npm run viewer:dev  # viewer on http://localhost:4601
+ATLAS_DEV_SERVER=http://127.0.0.1:4600 npm run viewer:dev  # viewer on http://localhost:4601, with Render Picker (Shift Shift)
 ```
 
 ## License

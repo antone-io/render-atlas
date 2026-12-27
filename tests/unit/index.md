@@ -1,12 +1,12 @@
-# Tests unitaires (48 fichiers, 446 tests)
+# Tests unitaires (61 fichiers, 570 tests)
 
 Tests rangés en miroir du code : `src/` → `tests/unit/src/`, `viewer/src/` → `tests/unit/viewer/`.
 Ouvrir le `index.md` de chaque sous-dossier.
 
 ## Sous-dossiers
 
-- `src/` : CLI et API du paquet (31 fichiers, 284 tests)
-- `viewer/` : galerie Next.js (17 fichiers, 162 tests)
+- `src/` : CLI et API du paquet (40 fichiers, 366 tests)
+- `viewer/` : galerie Next.js (21 fichiers, 204 tests)
 
 ## Fichier racine
 
