@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { formatDate } from "../../../../viewer/src/libs/format.js";
+import { countText, formatDate } from "../../../../viewer/src/libs/format.js";
 
 describe("formatDate", () => {
   it("rend une chaîne vide sans date", () => {
@@ -16,5 +16,13 @@ describe("formatDate", () => {
     const out = formatDate("2026-03-04T10:20:00Z");
     expect(out).not.toBe("2026-03-04T10:20:00Z");
     expect(out).toContain("2026");
+  });
+});
+
+describe("countText", () => {
+  it("accorde le mot avec le nombre", () => {
+    expect(countText(0)).toBe("0 images");
+    expect(countText(1)).toBe("1 image");
+    expect(countText(318)).toBe("318 images");
   });
 });

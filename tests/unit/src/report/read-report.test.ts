@@ -34,6 +34,18 @@ describe("readLiveJson", () => {
     expect(readLiveJson(dir, "states.json", false)).toEqual({ items: [] });
     expect(readLiveJson(dir, "scenarios.json", false)).toBeUndefined();
   });
+
+  it("ends the scenario that was playing when the capture was killed", () => {
+    const playing = { name: "s", status: "failed", running: true, steps: [] };
+    const data = { "scenarios.json": { version: 1, scenarios: [playing] }, __live: true };
+    const text = `window.__ATLAS_DATA__ = ${JSON.stringify(data)};`;
+    const dir = path.dirname(writeFile(tmp.dir, "playing/atlas-data.js", text));
+    expect(readLiveJson(dir, "scenarios.json", true)).toEqual({ version: 1, scenarios: [playing] });
+    expect(readLiveJson(dir, "scenarios.json", false)).toEqual({
+      version: 1,
+      scenarios: [{ name: "s", status: "failed", steps: [], error: "stopped before its end" }],
+    });
+  });
 });
 
 describe("recoverReport", () => {

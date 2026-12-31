@@ -11,6 +11,7 @@ import {
   codeText,
   isFresh,
   isStaleReport,
+  isWaiting,
   waitingPages,
 } from "../../../../viewer/src/libs/stale.js";
 
@@ -86,5 +87,20 @@ describe("isFresh", () => {
     expect(isFresh({ ...refresh, state: "done" }, "_refresh/one/a.png")).toBe(false);
     expect(isFresh({ ...refresh, dir: undefined }, "_refresh/one/a.png")).toBe(false);
     expect(isFresh(null, "_refresh/one/a.png")).toBe(false);
+  });
+});
+
+describe("isWaiting", () => {
+  const refresh = { pages: ["a"], state: "running", dir: "_refresh/one" } as RefreshStatus;
+  const waiting = new Set(["a"]);
+  it("stops image by image, before the end of the page", () => {
+    expect(isWaiting({ pageId: "a", file: "en/a.png" }, waiting, refresh)).toBe(true);
+    expect(isWaiting({ pageId: "a", file: "_refresh/one/a.png" }, waiting, refresh)).toBe(false);
+    expect(isWaiting({ pageId: "b", file: "en/b.png" }, waiting, refresh)).toBe(false);
+  });
+
+  it("is true for an empty place, false without a page id", () => {
+    expect(isWaiting({ pageId: "a", file: null }, waiting, refresh)).toBe(true);
+    expect(isWaiting({ file: "en/a.png" }, waiting, refresh)).toBe(false);
   });
 });

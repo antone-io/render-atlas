@@ -1,13 +1,14 @@
-import type { FC, ReactNode } from "react";
+import { useEffect, useState, type FC, type ReactNode } from "react";
 import { Maximize, Minus, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
 import { cn } from "@/libs/cn";
 import { FLOATING_PANEL_CLASS } from "@/libs/menu";
+import type { CanvasView } from "../hooks/use-canvas-view";
 import { ShortcutsPopover } from "./shortcuts-popover";
 
 type Props = {
-  zoom: number;
+  view: Pick<CanvasView, "view" | "onZoom">;
   onZoomIn: () => void;
   onZoomOut: () => void;
   onReset: () => void;
@@ -18,8 +19,22 @@ type Props = {
 
 const Divider: FC = () => <span className="mx-1 h-4 w-px bg-divider" aria-hidden />;
 
+/** Zoom affiché : seul ce texte est rendu à chaque pas de zoom. */
+const ZoomText: FC<Pick<Props, "view">> = ({ view: { view, onZoom } }) => {
+  const [zoom, setZoom] = useState(() => view.current.z);
+  useEffect(() => {
+    onZoom.current = setZoom;
+    // Zoom changé entre le premier rendu et cet abonnement.
+    setZoom(view.current.z);
+    return () => {
+      onZoom.current = null;
+    };
+  }, [view, onZoom]);
+  return <>{zoom < 0.01 ? (zoom * 100).toFixed(1) : Math.round(zoom * 100)}%</>;
+};
+
 /** Barre de zoom en bas à gauche du canevas. */
-export const ZoomBar: FC<Props> = ({ zoom, onZoomIn, onZoomOut, onReset, onFit, children }) => (
+export const ZoomBar: FC<Props> = ({ view, onZoomIn, onZoomOut, onReset, onFit, children }) => (
   <div
     className={cn(
       FLOATING_PANEL_CLASS,
@@ -34,7 +49,7 @@ export const ZoomBar: FC<Props> = ({ zoom, onZoomIn, onZoomOut, onReset, onFit, 
       onClick={onReset}
       className="min-w-14 tabular-nums"
     >
-      {zoom < 0.01 ? (zoom * 100).toFixed(1) : Math.round(zoom * 100)}%
+      <ZoomText view={view} />
     </Button>
     <IconButton size="sm" icon={<Plus />} label="Zoom in (+)" onClick={onZoomIn} />
     <Divider />

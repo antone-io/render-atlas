@@ -134,7 +134,7 @@ describe("summaryStats", () => {
   it("dims a zero failed or loading count", () => {
     const stats = summaryStats({ counts: { ok: 3, failed: 0, loading: 1, skipped: 2 } }, 4);
     expect(stats.map((s) => [s.label, s.value, s.dim ?? false])).toEqual([
-      ["Captures", 4, false],
+      ["Pages", 4, false],
       ["OK", 3, false],
       ["Failed", 0, true],
       ["Loading", 1, false],

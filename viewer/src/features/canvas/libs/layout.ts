@@ -66,6 +66,7 @@ export type ScenarioSource = {
   name: string;
   title: string;
   status: string;
+  running?: boolean;
   error?: string;
   steps: ScenarioStepSource[];
 };
@@ -318,7 +319,8 @@ type Row = { text: string; detail?: string; cells: Cell[] };
 
 function scenarioRows(col: Column, sizeOf: SizeOf): Row[] {
   return col.scenarios.map((sc) => {
-    const failed = sc.status !== "ok";
+    // En cours : son statut n'est pas encore le sien.
+    const failed = sc.status !== "ok" && !sc.running;
     return {
       text: failed ? `${sc.title} (failed)` : sc.title,
       cells: sc.steps
@@ -342,7 +344,7 @@ function scenarioRows(col: Column, sizeOf: SizeOf): Row[] {
               ["Scenario", sc.title],
               ["Name", sc.name],
               ["Step", step],
-              ["Status", sc.status],
+              ["Status", sc.running ? "running" : sc.status],
               ...(sc.error ? ([["Error", sc.error]] as [string, string][]) : []),
             ],
             search: [

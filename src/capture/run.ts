@@ -8,6 +8,7 @@ import type { ResolvedConfig } from "../config/load-config.js";
 import { matchesRoutePattern, screenshotFor } from "../config/screenshot.js";
 import type { Persona, SampleData, Session } from "../config/types.js";
 import { pageId, type PageSources } from "../report/sources-types.js";
+import type { ScenariosReport } from "../report/scenarios-types.js";
 import type { StatesItem, StatesJson } from "../report/states-types.js";
 import type { PageResult, SkippedRoute, Summary } from "../report/types.js";
 import {
@@ -48,6 +49,8 @@ export type Selection = {
   onPages?: (outDir: string, data: LiveData) => void;
   /** États pris depuis le début, une fois par seconde, pages en cours comprises. */
   onStates?: (outDir: string, states: StatesJson) => void;
+  /** Scénarios joués depuis le début, une fois par seconde, étapes de ceux en cours comprises. */
+  onScenarios?: (outDir: string, scenarios: ScenariosReport) => void;
 };
 
 /** Page de la liste où cette page a été redirigée (`/settings` → `/settings/general`). */
@@ -446,7 +449,7 @@ export async function runCapture(
     const liveData = (wanted?: (r: PageResult) => boolean): LiveData => ({
       "summary.json": makeSummary(false, wanted),
       ...(options.states ? { "states.json": peekStates(outDir) } : {}),
-      ...(options.scenarios ? { "scenarios.json": peekScenarios() } : {}),
+      ...(options.scenarios ? { "scenarios.json": peekScenarios(outDir) } : {}),
     });
     const sourcesJson = () =>
       appDir && sources.size
@@ -541,8 +544,9 @@ export async function runCapture(
       liveTimer = setInterval(() => {
         try {
           givePages();
-          // Après les pages finies : il ne reste que les états de celles en cours.
+          // Après les pages finies : il ne reste que les états et scénarios de celles en cours.
           if (options.states) selection.onStates?.(outDir, peekStates(outDir));
+          if (options.scenarios) selection.onScenarios?.(outDir, peekScenarios(outDir));
         } catch (error) {
           // Le rapport reçoit de toute façon ces pages à la fin.
           log(`[render-atlas] ⚠ pages not updated yet: ${firstLine(error)}`);

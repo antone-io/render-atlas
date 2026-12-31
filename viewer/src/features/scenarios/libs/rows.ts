@@ -19,7 +19,7 @@ export type Shot = {
 };
 export type Row = Omit<ScenarioRecord, "status"> & {
   id: string;
-  status: "ok" | "failed";
+  status: "ok" | "failed" | "running";
   shots: Shot[];
   /** Cadre commun des captures de la ligne : taille de la plus grande affichée. */
   frame: { width: number; height: number } | null;
@@ -66,7 +66,7 @@ export function toRows(scenarios: ScenarioRecord[]): Row[] {
         ...s,
         id: String(i),
         // Statut inconnu (rapport d'une autre version) : montré comme un échec plutôt que caché.
-        status: s.status === "ok" ? "ok" : "failed",
+        status: s.running ? "running" : s.status === "ok" ? "ok" : "failed",
         blocked: s.blocked ?? [],
         shots,
         frame: sizes.length

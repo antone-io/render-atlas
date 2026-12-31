@@ -8,3 +8,8 @@ export function formatDate(iso?: string): string {
     ? iso
     : date.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
 }
+
+/** Nombre d'images d'un rapport : « 318 images ». */
+export function countText(images: number): string {
+  return `${images} ${images === 1 ? "image" : "images"}`;
+}

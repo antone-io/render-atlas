@@ -1,6 +1,6 @@
 // Imports relatifs seulement : testé par Vitest depuis la racine du dépôt (sans alias).
 import type { ReportHistory, ReportInfo } from "../../../src/report/history-types.ts";
-import { formatDate } from "./format.ts";
+import { countText, formatDate } from "./format.ts";
 import type { ReportView } from "./report-source.ts";
 
 export function isReportHistory(value: unknown): value is ReportHistory {
@@ -12,17 +12,22 @@ export function isReportHistory(value: unknown): value is ReportHistory {
 export type ReportParts = {
   date: string;
   name?: string;
-  /** « 128 captures » : bulle et lecteurs d'écran, le badge n'a que le nombre. */
-  captures: string;
+  /** Nombre d'images du rapport, le même que dans le canevas. */
+  images: number;
+  /** « 128 images » : bulle et lecteurs d'écran, le badge n'a que le nombre. */
+  imagesText: string;
   status?: "live" | "stopped";
 };
 
 export function reportParts(report: ReportInfo): ReportParts {
+  // Ancien serveur derrière une visionneuse de dev : il ne donne que le nombre de pages.
+  const images = report.images ?? report.captures;
   const status = report.live ? "live" : report.interrupted ? "stopped" : undefined;
   return {
     date: formatDate(report.startedAt) || report.id,
     ...(report.name ? { name: report.name } : {}),
-    captures: `${report.captures} ${report.captures === 1 ? "capture" : "captures"}`,
+    images,
+    imagesText: countText(images),
     ...(status ? { status } : {}),
   };
 }

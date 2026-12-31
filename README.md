@@ -489,11 +489,12 @@ type ScenarioRecord = {
   name: string;
   title: string;
   status: "ok" | "failed";
+  running?: true; // still playing: status is not final, some images can be the previous ones
   steps: ScenarioStepRecord[];
   blocked: string[]; // "mutation DeleteSite", "POST /api/sites"
   mocks?: string[]; // mocked responses the page received
   warnings?: string[]; // "mock never called: GetSite"
-  error?: string; // invalid scenario, or reload failed: no step played
+  error?: string; // invalid scenario, reload failed, stopped, or "Previous images kept: …" (refresh)
   ms?: number;
 };
 
@@ -759,6 +760,7 @@ type ReportInfo = {
   name?: string;
   startedAt: string;
   captures: number; // pages with an image
+  images?: number; // all images: pages, scenarios and states, each file once (same number as the canvas)
   viewports: string[];
   locales: string[];
   states: boolean;
@@ -783,8 +785,9 @@ is running, on the pages already captured. Wait for the end, or stop the capture
 - **See only these images**: the "Outdated" filter.
 
 A refresh uses the same locale, viewport, account, scale, states and scenarios as the first capture.
-Each page enters the report as soon as it is captured: its "Refreshing" badge goes away and the new image
-shows, while the others wait. Your site must be running. If a page fails, its previous image stays. The badge is a plain label with
+Each page enters the report as soon as it is captured: the light that sweeps its old image stops and the new image
+shows, while the others wait. Each scenario step shows its new image as soon as it is taken. If a scenario
+fails, or if you stop it halfway, all its previous images come back. Your site must be running. If a page fails, its previous image stays. The badge is a plain label with
 `render-atlas view`, which starts no capture. There is no badge with `file://`.
 
 The same from the command line:

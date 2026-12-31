@@ -45,7 +45,7 @@ describe("listReports", () => {
         startedAt: "2026-12-04T09:00:00.000Z",
         results: [{ file: "b.png", locale: "en", viewport: "tablet" }],
       },
-      "scenarios.json": { scenarios: [] },
+      "scenarios.json": { scenarios: [{ steps: [{ file: "s.png" }, {}] }] },
       __live: true,
     }),
   );
@@ -70,6 +70,7 @@ describe("listReports", () => {
         id: "2026-12-05_2130_a",
         startedAt: "2026-12-05T20:30:40.000Z",
         captures: 0,
+        images: 0,
         viewports: [],
         locales: [],
         states: false,
@@ -81,6 +82,7 @@ describe("listReports", () => {
         name: "Refonte",
         startedAt: "2026-12-05T20:30:10.000Z",
         captures: 1,
+        images: 1,
         viewports: ["desktop", "mobile"],
         locales: ["fr"],
         states: true,
@@ -90,6 +92,7 @@ describe("listReports", () => {
         id: "2026-12-04_1000",
         startedAt: "2026-12-04T09:00:00.000Z",
         captures: 1,
+        images: 2,
         viewports: ["tablet"],
         locales: ["en"],
         states: false,
@@ -100,6 +103,7 @@ describe("listReports", () => {
         id: "2026-12-01_0900",
         startedAt: new Date(2026, 11, 1, 9, 0).toISOString(),
         captures: 1,
+        images: 1,
         viewports: [],
         locales: [],
         states: false,
@@ -143,6 +147,32 @@ describe("report cache", () => {
     expect(listReports(outDir)[0]?.captures).toBe(12);
     writeFile(outDir, "r/summary.json", "{nope");
     expect(listReports(outDir)).toEqual([]);
+  });
+});
+
+describe("number of images", () => {
+  const outDir = path.join(tmp.dir, "images");
+  const scenarios = (n: number) =>
+    JSON.stringify({
+      scenarios: [{ steps: Array.from({ length: n }, (_, i) => ({ file: `s${i}` })) }],
+    });
+  const counts = () => listReports(outDir).map((r) => [r.captures, r.images]);
+
+  it("adds scenarios and states to the pages, and follows their files", () => {
+    writeFile(outDir, "r/summary.json", '{"results":[{"file":"a"}]}');
+    expect(counts()).toEqual([[1, 1]]);
+    // Refaits ou retirés sans toucher à `summary.json` : le cache suit leurs fichiers.
+    writeFile(outDir, "r/scenarios.json", scenarios(3));
+    expect(counts()).toEqual([[1, 4]]);
+    writeFile(outDir, "r/states.json", '{"items":[{"states":{"rest":{"file":"b"}}}]}');
+    expect(counts()).toEqual([[1, 5]]);
+    writeFile(outDir, "r/scenarios.json", scenarios(12));
+    expect(counts()).toEqual([[1, 14]]);
+  });
+
+  it("keeps a report with a broken scenarios.json, with its pages", () => {
+    writeFile(outDir, "r/scenarios.json", "{nope");
+    expect(counts()).toEqual([[1, 1]]);
   });
 });
 

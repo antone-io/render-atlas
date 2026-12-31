@@ -6,12 +6,16 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   checkSite,
   mergeRefresh,
+  mergeScenarios,
   mergeStates,
   refreshJobs,
   restoreStates,
+  scenarioLines,
+  settleScenarios,
   shownOnDemand,
   stepLabel,
 } from "../../../../src/capture/refresh.js";
+import type { ScenarioRecord, ScenariosReport } from "../../../../src/report/scenarios-types.js";
 import { VARIANT_KEYS, type StatesJson } from "../../../../src/report/states-types.js";
 import type { PageResult, Summary } from "../../../../src/report/types.js";
 import { makeConfig, makeTempDir, writeFile } from "../../helpers.js";
@@ -398,6 +402,100 @@ describe("mergeRefresh", () => {
         variant,
         item("k", "b", { rest: shot("_refresh/one/b2.png") }),
       ]);
+    });
+  });
+
+  describe("scenarios, step by step", () => {
+    const steps = (dir: string, names: string[]) =>
+      names.map((name) => ({ action: "capture", status: "ok", name, file: `${dir}/${name}.png` }));
+    const scenario = (routeKey: string, name: string, shots: object[], more: object = {}) =>
+      ({
+        route: `/${routeKey}`,
+        routeKey,
+        locale: "en",
+        viewport: "desktop",
+        name,
+        status: "ok",
+        steps: shots,
+        ...more,
+      }) as unknown as ScenarioRecord;
+    const report = (...scenarios: ScenarioRecord[]): ScenariosReport => ({ version: 1, scenarios });
+    const running = { status: "failed", running: true };
+    const waiting = new Set(["en/desktop/a"]);
+    const before = report(
+      scenario("a", "one", steps("old", ["x", "y"])),
+      scenario("b", "one", steps("old", ["x"])),
+      scenario("a", "two", steps("old", ["x"])),
+    );
+    const files = () =>
+      read("scenarios.json").scenarios.map((s: ScenarioRecord) => s.steps.map((step) => step.file));
+    const at = "_refresh/one/new";
+    const note = { scenarios: 2, ok: 2, captures: 3, blocked: 0, ms: 1 };
+    beforeEach(() => json(tmp.dir, "scenarios.json", before));
+
+    it("shows each image in the place of the old one, and tells the gallery", () => {
+      const summary = path.join(tmp.dir, "summary.json");
+      utimesSync(summary, 1, 1);
+      const live = report(scenario("a", "one", steps("new", ["x"]), running));
+      mergeScenarios(tmp.dir, from(), live, waiting, before);
+      expect(files()).toEqual([[`${at}/x.png`, "old/y.png"], ["old/x.png"], ["old/x.png"]]);
+      expect(statSync(summary).mtimeMs).toBeGreaterThan(1000);
+    });
+
+    it("writes only for a new image or the end of a scenario of a waiting page", () => {
+      const lines = (s: ScenarioRecord) => scenarioLines(report(s), waiting);
+      expect(lines(scenario("a", "one", [], running))).toEqual([]);
+      expect(lines(scenario("b", "one", steps("new", ["x"])))).toEqual([]);
+      const first = lines(scenario("a", "one", steps("new", ["x"]), running));
+      const last = lines(scenario("a", "one", steps("new", ["x"])));
+      expect(first).toHaveLength(1);
+      expect(last).not.toEqual(first);
+    });
+
+    it("gives back every old image of a scenario cut in the middle, and keeps a finished one", () => {
+      const live = report(
+        scenario("a", "one", steps("new", ["x", "y"])),
+        scenario("a", "two", steps("new", ["x", "z"]), running),
+        scenario("a", "three", steps("new", ["x"]), running),
+      );
+      mergeScenarios(tmp.dir, from(), live, waiting, before);
+      expect(files()).toHaveLength(4);
+      expect(settleScenarios(tmp.dir, before, new Set())).toBe(true);
+      expect(files()).toEqual([[`${at}/x.png`, `${at}/y.png`], ["old/x.png"], ["old/x.png"]]);
+      // Page refusée : tout revient, le rapport est comme avant.
+      expect(settleScenarios(tmp.dir, before, waiting)).toBe(false);
+      expect(read("scenarios.json")).toEqual(before);
+    });
+
+    it("ends with the steps of today when their number changed", () => {
+      const done = report(
+        scenario("a", "one", steps("new", ["y", "z"])),
+        scenario("a", "two", steps("new", ["x"])),
+      );
+      const live = report(scenario("a", "one", steps("new", ["y", "z"]), running));
+      mergeScenarios(tmp.dir, from(), live, waiting, before);
+      json(from(), "summary.json", summaryOf([page("a", { scenarios: note })]));
+      json(from(), "scenarios.json", done);
+      mergeRefresh(tmp.dir, from(), new Set(), undefined, false, null, before);
+      expect(files()).toEqual([["old/x.png"], [`${at}/y.png`, `${at}/z.png`], [`${at}/x.png`]]);
+      expect(read("scenarios.json").scenarios.some((s: ScenarioRecord) => s.running)).toBe(false);
+    });
+
+    it("keeps the old images of a failed scenario, and the scenarios that did not play", () => {
+      const failed = scenario("a", "one", steps("new", ["x"]), { status: "failed", error: "boom" });
+      json(from(), "summary.json", summaryOf([page("a", { scenarios: { error: "crashed" } })]));
+      json(from(), "scenarios.json", report(failed));
+      mergeRefresh(tmp.dir, from());
+      expect(files()).toEqual([["old/x.png"], ["old/x.png", "old/y.png"], ["old/x.png"]]);
+      expect(read("scenarios.json").scenarios[1]).toMatchObject({
+        status: "failed",
+        error: "Previous images kept: boom",
+      });
+      // Bilan présent : un scénario absent n'est plus dans la config.
+      json(tmp.dir, "scenarios.json", before);
+      json(from(), "summary.json", summaryOf([page("a", { scenarios: note })]));
+      mergeRefresh(tmp.dir, from());
+      expect(files()).toHaveLength(2);
     });
   });
 

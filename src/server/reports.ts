@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "n
 import path from "node:path";
 
 import type { ReportHistory, ReportInfo } from "../report/history-types.js";
-import { readLiveData } from "../report/read-report.js";
+import { readLiveData, reportImages } from "../report/read-report.js";
 import type { Summary } from "../report/types.js";
 
 type Entry = {
@@ -11,8 +11,8 @@ type Entry = {
   empty: boolean;
 };
 
-// Bilan d'un rapport, gardé tant que son fichier ne change pas : la visionneuse demande
-// l'historique souvent, et un `summary.json` peut peser plusieurs Mo.
+// Bilan d'un rapport, gardé tant que ses fichiers ne changent pas : la visionneuse demande
+// l'historique souvent, et ses JSON peuvent peser plusieurs Mo.
 const cache = new Map<string, { key: string; entry: Entry | null }>();
 
 const textList = (value: unknown): string[] =>
@@ -50,6 +50,7 @@ function readEntry(dir: string, recovered: boolean, mtimeMs: number): Entry | nu
       ...(typeof summary.name === "string" && summary.name ? { name: summary.name } : {}),
       startedAt: startOf(summary, id, mtimeMs),
       captures: results.filter((r) => r.file).length,
+      images: reportImages(dir, results, data),
       viewports: listOf(summary.options?.viewports, "viewport"),
       locales: listOf(summary.options?.locales, "locale"),
       states: has("states.json"),
@@ -59,6 +60,12 @@ function readEntry(dir: string, recovered: boolean, mtimeMs: number): Entry | nu
   };
 }
 
+/** Date et taille d'un fichier : change quand il est réécrit. Vide s'il n'existe pas. */
+function stampOf(file: string): string {
+  const stat = statSync(file, { throwIfNoEntry: false });
+  return stat ? `${stat.mtimeMs}|${stat.size}` : "";
+}
+
 /** Bilan d'un dossier, null si ce n'est pas un rapport lisible. */
 function entryOf(dir: string): Entry | null {
   try {
@@ -66,7 +73,8 @@ function entryOf(dir: string): Entry | null {
     const recovered = !existsSync(path.join(dir, "summary.json"));
     const file = path.join(dir, recovered ? "atlas-data.js" : "summary.json");
     const { mtimeMs, size } = statSync(file);
-    const key = `${file}|${mtimeMs}|${size}`;
+    const others = ["scenarios.json", "states.json"].map((name) => stampOf(path.join(dir, name)));
+    const key = [file, mtimeMs, size, ...others].join("|");
     const known = cache.get(dir);
     if (known?.key === key) return known.entry;
     let entry: Entry | null = null;

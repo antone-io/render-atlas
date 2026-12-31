@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { countImages } from "../../../../../src/report/images.js";
 import {
   buildCanvas,
   cssSize,
@@ -178,6 +179,14 @@ describe("layoutSection, one view", () => {
     const { items, labels } = layoutColumn(column({ scenarios: [failed], states: [] }), 0, sizeOf);
     expect(items.filter((i) => i.kind === "scenario").every((i) => i.failed)).toBe(true);
     expect(labels.some((l) => l.text === "Scenario A (failed)")).toBe(true);
+    // Encore en cours : pas un échec.
+    const live = layoutColumn(
+      column({ scenarios: [{ ...failed, running: true }], states: [] }),
+      0,
+      sizeOf,
+    );
+    expect(live.items.some((i) => i.failed)).toBe(false);
+    expect(live.labels.some((l) => l.text === "Scenario A")).toBe(true);
   });
 
   it("puts the route title above the section frame", () => {
@@ -547,6 +556,18 @@ describe("also here: elements captured on another page", () => {
     expect(texts).toContain("s:Captured on /b");
     // Une seule rangée : la route « zzz » n'a pas de colonne, l'original n'en a pas.
     expect(items.filter((i) => i.origin !== undefined)).toHaveLength(1);
+  });
+
+  it("shows exactly the images that the report counts, each one once", () => {
+    const sources = {
+      results: [pg("a"), pg("b"), { ...pg("c"), file: null }],
+      scenarios: [scenario],
+      states: [el("Nav", "b", ["a"]), state],
+    };
+    const shown = buildCanvas(sources, () => null)!.items.flatMap((i) => i.file ?? []);
+    expect(shown).toHaveLength(8);
+    expect(new Set(shown).size).toBe(7);
+    expect(countImages(sources)).toBe(7);
   });
 
   it("puts the block below the states, rows in capture order, linked in the same view only", () => {

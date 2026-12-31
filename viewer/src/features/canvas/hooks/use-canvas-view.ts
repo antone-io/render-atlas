@@ -45,7 +45,8 @@ type Options = {
 export type CanvasView = {
   /** Vue courante, lue par la mini-carte (pas d'état React : le déplacement ne rend rien). */
   view: RefObject<View>;
-  zoom: number;
+  /** Rappel quand le zoom change (barre de zoom) : le canevas entier n'est pas rendu pour lui. */
+  onZoom: RefObject<((z: number) => void) | null>;
   /** Partie du monde à monter ; null avant le premier cadrage. */
   cull: Cull | null;
   /** Capture sous un point de la fenêtre ; -1 dans le vide. */
@@ -91,10 +92,10 @@ export function useCanvasView({
 }: Options): CanvasView {
   const view = useRef<View>({ x: 0, y: 0, z: 1 });
   const onFrame = useRef<(() => void) | null>(null);
+  const onZoom = useRef<((z: number) => void) | null>(null);
   const touched = useRef(false);
   const tapRef = useRef(onTap);
   const frameSelectRef = useRef(onFrameSelect);
-  const [zoom, setZoom] = useState(1);
   const [cull, setCull] = useState<Cull | null>(null);
   const frame = useRef(0);
   const anim = useRef(0);
@@ -134,7 +135,7 @@ export function useCanvasView({
       world.style.setProperty("--iz", String(1 / z));
       for (const [key, on] of Object.entries(zoomClasses(z)))
         world.classList.toggle(ZOOM_CLASSES[key as keyof typeof ZOOM_CLASSES]!, on);
-      setZoom(z);
+      onZoom.current?.(z);
     }
     world.classList.add(styles.moving!);
     window.clearTimeout(idle.current);
@@ -423,7 +424,7 @@ export function useCanvasView({
 
   return {
     view,
-    zoom,
+    onZoom,
     cull,
     hitTest,
     shift,

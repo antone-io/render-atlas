@@ -13,6 +13,11 @@ describe("scenarioSummary", () => {
     ).toEqual({ scenarios: 3, ok: 1, failed: 2, captures: 3, blocked: 2 });
   });
 
+  it("ne compte pas un scénario en cours comme un échec", () => {
+    const row = { status: "running", shots: [1], blocked: [] };
+    expect(scenarioSummary([row])).toMatchObject({ scenarios: 1, ok: 0, failed: 0, captures: 1 });
+  });
+
   it("vaut zéro sans ligne", () => {
     expect(scenarioSummary([])).toEqual({
       scenarios: 0,

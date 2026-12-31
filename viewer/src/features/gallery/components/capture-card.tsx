@@ -3,11 +3,14 @@ import { ImageOff } from "lucide-react";
 import { STATUS } from "@core/report/status";
 import { useCaptureMenu } from "@/components/capture-menu/capture-menu-context";
 import { StaleBadge } from "@/components/stale/stale-badge";
+import { useStale } from "@/components/stale/stale-context";
 import { MockedBadge } from "@/components/ui/mocked-badge";
 import { Tile } from "@/components/ui/card";
+import { Shimmer } from "@/components/ui/shimmer";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { pageContext } from "@/libs/capture-context";
 import { shotUrl } from "@/libs/report-source";
+import { isWaiting } from "@/libs/stale";
 import { isNarrow, personaPrefix, type Item } from "../libs/items";
 import { CaptureNotes } from "./capture-notes";
 
@@ -15,6 +18,7 @@ type Props = { item: Item; onOpen: (item: Item) => void };
 
 export const CaptureCard: FC<Props> = ({ item, onOpen }) => {
   const meta = STATUS[item.state];
+  const { report, refreshing } = useStale();
   const onContextMenu = useCaptureMenu(
     pageContext(item),
     `${item.route}  ·  ${personaPrefix(item)}${item.locale} · ${item.viewport}`,
@@ -29,7 +33,7 @@ export const CaptureCard: FC<Props> = ({ item, onOpen }) => {
         onContextMenu={onContextMenu}
         disabled={!item.file}
         aria-label={`Open ${item.routeKey} (${item.locale}, ${item.viewport})`}
-        className="block aspect-[16/10] w-full overflow-hidden border-b border-divider bg-card outline-none focus-visible:shadow-focus-ring enabled:cursor-zoom-in"
+        className="relative block aspect-[16/10] w-full overflow-hidden border-b border-divider bg-card outline-none focus-visible:shadow-focus-ring enabled:cursor-zoom-in"
       >
         {item.file ? (
           // <img> et non next/image : les captures sont servies au runtime par `render-atlas view`,
@@ -47,6 +51,7 @@ export const CaptureCard: FC<Props> = ({ item, onOpen }) => {
             No screenshot
           </span>
         )}
+        {isWaiting(item, refreshing, report?.launcher?.refresh) && <Shimmer className="inset-0" />}
       </button>
       <div className="space-y-1.5 p-3">
         <div className="flex items-center justify-between gap-2">

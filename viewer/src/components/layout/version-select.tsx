@@ -16,9 +16,9 @@ type Props = {
   hrefs: Record<ReportView, string>;
 };
 
-/** Une version : sa date et son nom à gauche, son état et son nombre de captures à droite. */
+/** Une version : sa date et son nom à gauche, son état et son nombre d'images à droite. */
 const VersionLabel: FC<{ report: ReportInfo }> = ({ report }) => {
-  const { date, name, captures, status } = reportParts(report);
+  const { date, name, images, imagesText, status } = reportParts(report);
   return (
     <span className="flex min-w-0 items-center gap-2">
       <span className="shrink-0 tabular-nums">{date}</span>
@@ -35,11 +35,11 @@ const VersionLabel: FC<{ report: ReportInfo }> = ({ report }) => {
             {status === "live" ? "Live" : "Stopped"}
           </Badge>
         )}
-        <span title={captures} className="flex">
+        <span title={imagesText} className="flex">
           <Badge tone="neutral" className="tabular-nums">
             <ImageIcon className="size-3" aria-hidden />
-            <span aria-hidden>{report.captures}</span>
-            <span className="sr-only">{captures}</span>
+            <span aria-hidden>{images}</span>
+            <span className="sr-only">{imagesText}</span>
           </Badge>
         </span>
       </span>

@@ -1,6 +1,12 @@
 import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+import { countImages } from "./images.js";
+import { endScenario } from "./live-scenarios.js";
+import type { ScenariosReport } from "./scenarios-types.js";
+import type { StatesJson } from "./states-types.js";
+import type { PageResult } from "./types.js";
+
 /** `atlas-data.js` est réécrit chaque seconde par la capture : plus vieux, elle ne tourne plus. */
 const RUNNING_MS = 30_000;
 
@@ -21,12 +27,41 @@ export function readLiveData(reportDir: string): Record<string, unknown> | null 
 
 /**
  * Un JSON du rapport lu dans `atlas-data.js`, `undefined` s'il n'y est pas. Hors capture en
- * cours (`live`), le résumé est marqué interrompu : la capture n'a pas pu le faire elle-même.
+ * cours (`live`), le résumé est marqué interrompu, et ses scénarios ne sont plus en cours : la
+ * capture n'a pas pu le faire elle-même.
  */
 export function readLiveJson(reportDir: string, name: string, live: boolean): unknown {
   const value = readLiveData(reportDir)?.[name];
-  if (name !== "summary.json" || live || !value || typeof value !== "object") return value;
+  if (live || !value || typeof value !== "object") return value;
+  if (name === "scenarios.json") {
+    const report = value as Partial<ScenariosReport>;
+    return { ...report, scenarios: (report.scenarios ?? []).map(endScenario) };
+  }
+  if (name !== "summary.json") return value;
   return { ...value, interrupted: true };
+}
+
+/**
+ * Nombre d'images du rapport (`countImages`). Comme pour la galerie : le JSON du disque d'abord,
+ * sinon celui de `data` (`atlas-data.js` d'une capture en cours ou tuée).
+ */
+export function reportImages(
+  reportDir: string,
+  results: readonly PageResult[],
+  data: Record<string, unknown> | null = null,
+): number {
+  const read = (name: string): unknown => {
+    const file = path.join(reportDir, name);
+    return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : data?.[name];
+  };
+  try {
+    const scenarios = read("scenarios.json") as Partial<ScenariosReport> | undefined;
+    const states = read("states.json") as Partial<StatesJson> | undefined;
+    return countImages({ results, scenarios: scenarios?.scenarios, states: states?.items });
+  } catch {
+    // Fichier cassé : le rapport reste dans la liste, avec ses pages.
+    return countImages({ results });
+  }
 }
 
 /** Écriture puis renommage : un arrêt au milieu ne laisse jamais un JSON à moitié écrit. */

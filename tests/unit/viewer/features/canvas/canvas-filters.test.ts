@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  countText,
   hitsText,
   localeOrder,
   withPageId,
@@ -9,11 +8,6 @@ import {
 } from "../../../../../viewer/src/features/canvas/libs/filters.js";
 
 describe("canvas toolbar", () => {
-  it("writes the counter with singular and plural", () => {
-    expect(countText(1)).toBe("1 image");
-    expect(countText(318)).toBe("318 images");
-  });
-
   it("writes the search position", () => {
     expect(hitsText({ q: "", hits: 0, hit: -1 })).toBe("");
     expect(hitsText({ q: "blog", hits: 0, hit: -1 })).toBe("no match");

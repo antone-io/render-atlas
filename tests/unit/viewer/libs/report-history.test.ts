@@ -39,13 +39,22 @@ describe("isReportHistory", () => {
 describe("reportParts", () => {
   const date = formatDate(info().startedAt);
 
-  it("gives the date and the number of captures, and the name when there is one", () => {
-    expect(reportParts(info())).toEqual({ date, captures: "12 captures" });
-    expect(reportParts(info({ name: "Mobile redesign", captures: 1 }))).toEqual({
+  it("gives the date and the number of images, and the name when there is one", () => {
+    expect(reportParts(info({ images: 283 }))).toEqual({
+      date,
+      images: 283,
+      imagesText: "283 images",
+    });
+    expect(reportParts(info({ name: "Mobile redesign", images: 1 }))).toEqual({
       date,
       name: "Mobile redesign",
-      captures: "1 capture",
+      images: 1,
+      imagesText: "1 image",
     });
+  });
+
+  it("falls back to the pages with a server that does not give the images", () => {
+    expect(reportParts(info()).images).toBe(12);
   });
 
   it("says stopped or live, live first", () => {

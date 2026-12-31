@@ -27,6 +27,7 @@ export { ModalFooter } from "./modal-footer";
 export { SearchInput } from "./search-input";
 export { SegmentedFilter, type SegmentedOption } from "./segmented-filter";
 export { Select, type SelectOption } from "./select";
+export { Shimmer } from "./shimmer";
 export { Skeleton, Spinner } from "./spinner";
 export { StatList } from "./stat-list";
 export { StatusBadge } from "./status-badge";

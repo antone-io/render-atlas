@@ -2,7 +2,7 @@
  * Vue du canevas : zoom, déplacement, cadrage, mini-carte et recherche.
  * Fonctions pures (pas de DOM) : le composant applique le résultat en une transformation.
  */
-import type { CanvasItem, Rect } from "./layout.js";
+import type { CanvasItem, CanvasLabel, Rect } from "./layout.js";
 
 /** x, y : décalage du monde en px d'écran ; z : zoom. */
 export type View = { x: number; y: number; z: number };
@@ -110,6 +110,19 @@ export function isShown(item: Pick<CanvasItem, "x" | "y" | "w" | "h">, cull: Cul
   return Math.max(item.w, item.h) * cull.z >= MIN_SHOWN && overlaps(item, cull);
 }
 
+/** Taille d'une vignette, en part de la taille CSS de la capture. */
+export const THUMB_SCALE = 0.4;
+/** Sous cette surface (px CSS), l'image entière est déjà légère : pas de vignette. */
+const MIN_THUMB_AREA = 200_000;
+
+/**
+ * Une vignette suffit pour cette capture ; `z` : zoom de `Cull`, que la vue peut dépasser de
+ * `CULL_ZOOM` avant le prochain rendu. Jamais agrandie : l'image reste nette.
+ */
+export function usesThumb(item: Pick<CanvasItem, "w" | "h">, z: number, dpr: number): boolean {
+  return z * CULL_ZOOM * dpr <= THUMB_SCALE && item.w * item.h >= MIN_THUMB_AREA;
+}
+
 /** Badge d'une image : avec son texte, ou son icône seule. */
 export type BadgeSize = "full" | "icon";
 
@@ -118,6 +131,22 @@ export function badgeSize(item: Pick<CanvasItem, "w" | "h">, z: number): BadgeSi
   const [w, h] = [item.w * z, item.h * z];
   if (w >= 130 && h >= 60) return "full";
   return w >= 26 && h >= 16 ? "icon" : null;
+}
+
+/** Distance entre deux passages du reflet, en px d'écran : la même à tout zoom. */
+const SHIMMER_PERIOD = 700;
+/** Pente des bandes de `shimmer.module.css` (105deg) : décalage à gauche par px de hauteur. */
+const SHIMMER_SLANT = Math.tan(Math.PI / 12);
+
+/**
+ * Calque du reflet, un seul pour toutes les images en attente : il couvre la partie montée. Son
+ * bord gauche tombe sur un multiple de `period` : le reflet ne saute pas quand cette partie change.
+ */
+export function shimmerBox(cull: Cull): Rect & { period: number } {
+  const period = SHIMMER_PERIOD / cull.z;
+  const lean = cull.y * SHIMMER_SLANT;
+  const x = Math.floor((cull.x + lean) / period) * period - lean;
+  return { x, y: cull.y, w: cull.x + cull.w - x, h: cull.h, period };
 }
 
 /** Place de la case à cocher : dans l'image, ou à cheval sur son coin. */
@@ -131,6 +160,14 @@ export function checkPlace(item: Pick<CanvasItem, "w" | "h">, z: number): CheckP
   const [w, h] = [item.w * z, item.h * z];
   if (w >= 130 && h >= 60) return "inside";
   return w >= 40 && h >= 24 ? "corner" : null;
+}
+
+/**
+ * Libellé caché par `zoomClasses` jusqu'au prochain rendu : pas monté. Un rapport avec états en a
+ * des centaines, et chaque élément monté coûte à chaque pas de zoom.
+ */
+export function isLabelHidden(kind: CanvasLabel["kind"], cullZ: number): boolean {
+  return kind !== "g" && zoomClasses(cullZ * CULL_ZOOM)[`z${kind}`];
 }
 
 /** Point du monde sous un point du canevas (px d'écran, depuis son coin). */

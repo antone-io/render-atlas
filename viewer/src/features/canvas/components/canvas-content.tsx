@@ -2,11 +2,13 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FC } from "react";
 import { CircleCheck, ImageOff } from "lucide-react";
+import { countImages } from "@core/report/images";
 import type { Summary } from "@core/report/types";
 import { CaptureMenu } from "@/components/capture-menu/capture-menu";
 import { useStale } from "@/components/stale/stale-context";
 import { EmptyState } from "@/components/ui/empty-state";
 import { anchorTo, elementBox, type Anchor } from "@/libs/anchor";
+import { countText } from "@/libs/format";
 import { displayedReport, embeddedData } from "@/libs/report-source";
 import { useCanvasView } from "../hooks/use-canvas-view";
 import {
@@ -19,7 +21,7 @@ import {
   type Size,
   type StateSource,
 } from "../libs/layout";
-import { countText, hitsText, localeOrder, withPageId, withPersona } from "../libs/filters";
+import { hitsText, localeOrder, withPageId, withPersona } from "../libs/filters";
 import {
   findSaved,
   readMemory,
@@ -95,32 +97,33 @@ export const CanvasContent: FC<Props> = ({ summary, states, scenarios }) => {
   const [outdated, setOutdated] = useState(savedView?.outdated ?? false);
   /** Filtre « Outdated » : seulement ces pages, null pour tout. */
   const only = outdated ? stale : null;
-  const layout = useMemo(() => {
+  const sources = useMemo(() => {
     const results = withPageId(summary.results, (r) => r.routeKey, only);
     const kept = new Set(results.map((r) => r.routeKey));
-    return buildCanvas(
-      {
-        results: withPersona(results),
-        states: withPersona(
-          withPageId(
-            states as Array<StateSource & { persona?: string }>,
-            (s) => s.page?.routeKey,
-            only,
-          ),
+    return {
+      results: withPersona(results),
+      states: withPersona(
+        withPageId(
+          states as Array<StateSource & { persona?: string }>,
+          (s) => s.page?.routeKey,
+          only,
         ),
-        scenarios: withPersona(
-          withPageId(
-            scenarios as Array<ScenarioSource & { persona?: string }>,
-            (s) => s.routeKey,
-            only,
-          ),
+      ),
+      scenarios: withPersona(
+        withPageId(
+          scenarios as Array<ScenarioSource & { persona?: string }>,
+          (s) => s.routeKey,
+          only,
         ),
-        locales: localeOrder(summary.options?.locales, summary.options?.personas),
-        order: only ? summary.order?.filter((key) => kept.has(key)) : summary.order,
-      },
-      (key) => measured[key] ?? null,
-    );
-  }, [summary, states, scenarios, measured, only]);
+      ),
+      locales: localeOrder(summary.options?.locales, summary.options?.personas),
+      order: only ? summary.order?.filter((key) => kept.has(key)) : summary.order,
+    };
+  }, [summary, states, scenarios, only]);
+  const layout = useMemo(
+    () => buildCanvas(sources, (key) => measured[key] ?? null),
+    [sources, measured],
+  );
   const items = layout?.items ?? NO_ITEMS;
   const byId = useMemo(() => new Map(items.map((it) => [it.id, it])), [items]);
 
@@ -393,7 +396,8 @@ export const CanvasContent: FC<Props> = ({ summary, states, scenarios }) => {
     return () => vp.removeEventListener("contextmenu", onContextMenu);
   }, [hitTest, viewRef]);
 
-  const images = useMemo(() => items.filter((i) => i.file).length, [items]);
+  // Même calcul que la liste des versions : les deux nombres sont égaux sans filtre.
+  const images = useMemo(() => countImages(sources), [sources]);
   // « Also here » montre l'image d'une autre page : comptée une fois.
   const staleImages = useMemo(
     () =>
@@ -462,7 +466,7 @@ export const CanvasContent: FC<Props> = ({ summary, states, scenarios }) => {
         {layout && (
           <>
             <ZoomBar
-              zoom={view.zoom}
+              view={view}
               onZoomIn={() => zoomBy(1.25)}
               onZoomOut={() => zoomBy(0.8)}
               onReset={zoomTo100}

@@ -38,6 +38,8 @@ export type ScenarioRecord = {
   name: string;
   title: string;
   status: "ok" | "failed";
+  /** Capture en cours : `status` n'est pas encore le sien, et des images peuvent être d'avant. */
+  running?: true;
   steps: ScenarioStepRecord[];
   /** Écritures bloquées par la garde (sans doublon) : `mutation DeleteSite`, `POST /api/sites`. */
   blocked: string[];
@@ -45,7 +47,10 @@ export type ScenarioRecord = {
   mocks?: string[];
   /** Réponse simulée jamais appelée ou en échec : la capture peut manquer sa donnée. */
   warnings?: string[];
-  /** Scénario invalide ou page non rechargée : aucune étape jouée. */
+  /**
+   * Scénario invalide ou page non rechargée : aucune étape jouée. Aussi : capture arrêtée au milieu,
+   * ou rafraîchissement en échec, dont les étapes et images sont celles d'avant.
+   */
   error?: string;
   ms?: number;
 };

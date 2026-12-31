@@ -1,0 +1,42 @@
+/* Reflet d'une image en attente. Violet clair translucide : il éclaire une capture sombre et teinte
+   une capture claire, sans la cacher. Seul `transform` bouge : le navigateur ne redessine rien. */
+.shimmer {
+  /* Distance entre deux passages. Le reflet avance d'une distance par tour : sa boucle est continue. */
+  --shimmer-period: 480px;
+  position: absolute;
+  overflow: hidden;
+  pointer-events: none;
+  /* Hors de l'écran, le navigateur n'anime plus le contenu. */
+  content-visibility: auto;
+  background: color-mix(in srgb, var(--color-brand-light, #a391ff) 10%, transparent);
+}
+.shimmer::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 0 calc(-1 * var(--shimmer-period));
+  /* 0.9659 = sin(105deg) : bandes penchées, une par `--shimmer-period` à l'horizontale. */
+  background: repeating-linear-gradient(
+    105deg,
+    transparent 0,
+    transparent calc(var(--shimmer-period) * 0.9659 * 0.3),
+    color-mix(in srgb, var(--color-brand-light, #a391ff) 36%, transparent)
+      calc(var(--shimmer-period) * 0.9659 * 0.5),
+    transparent calc(var(--shimmer-period) * 0.9659 * 0.7),
+    transparent calc(var(--shimmer-period) * 0.9659)
+  );
+  animation: shimmer 2s linear infinite;
+}
+@keyframes shimmer {
+  to {
+    transform: translateX(var(--shimmer-period));
+  }
+}
+/* Voile fixe, un peu plus fort : sans mouvement, lui seul dit que l'image attend. */
+@media (prefers-reduced-motion: reduce) {
+  .shimmer {
+    background: color-mix(in srgb, var(--color-brand-light, #a391ff) 25%, transparent);
+  }
+  .shimmer::before {
+    content: none;
+  }
+}

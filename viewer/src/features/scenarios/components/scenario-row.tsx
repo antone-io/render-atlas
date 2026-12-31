@@ -11,6 +11,12 @@ import { ScenarioSteps } from "./scenario-steps";
 
 type Props = { row: Row; onOpen: (row: Row, shot: number) => void };
 
+const STATUS = {
+  ok: { tone: "success", children: "OK" },
+  failed: { tone: "danger", children: "Failed" },
+  running: { tone: "info", children: "Running", pulse: true },
+} as const;
+
 export const ScenarioRow: FC<Props> = ({ row, onOpen }) => {
   const meta = [row.name, row.persona, row.locale, row.viewport, formatSeconds(row.ms)]
     .filter(Boolean)
@@ -21,9 +27,7 @@ export const ScenarioRow: FC<Props> = ({ row, onOpen }) => {
       <div className="flex min-w-0 flex-col gap-2">
         <h3 className="text-ui font-semibold text-fg">{row.title}</h3>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <StatusBadge tone={row.status === "ok" ? "success" : "danger"}>
-            {row.status === "ok" ? "OK" : "Failed"}
-          </StatusBadge>
+          <StatusBadge {...STATUS[row.status]} />
           {errors > 0 && <Badge tone="warning">{errorsLabel(errors)}</Badge>}
           <MockedBadge mocks={row.mocks} />
           <span className="font-mono text-2xs text-fg-faint">{meta}</span>

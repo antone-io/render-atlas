@@ -6,6 +6,7 @@ import {
   checkPlace,
   clampZoom,
   interpolate,
+  isLabelHidden,
   isShown,
   itemAt,
   MAX_Z,
@@ -17,7 +18,9 @@ import {
   onScreen,
   searchItems,
   sectionAt,
+  shimmerBox,
   targetFor,
+  usesThumb,
   visibleRect,
   wheelDelta,
   wheelZoomFactor,
@@ -230,5 +233,47 @@ describe("sectionAt", () => {
     expect(sectionAt(sections, 50, -20, 1)?.id).toBe("a");
     expect(sectionAt(sections, 50, -200, 1)).toBeUndefined();
     expect(sectionAt(sections, 50, -200, 0.1)?.id).toBe("a");
+  });
+});
+
+describe("shimmerBox", () => {
+  const slant = Math.tan(Math.PI / 12);
+  /** Place d'une bande dans le monde, à une période près. */
+  const phase = (box: ReturnType<typeof shimmerBox>) => (box.x + box.y * slant) / box.period;
+
+  it("covers the mounted part, with the same screen distance at any zoom", () => {
+    const cull = { x: -500, y: 300, w: 4000, h: 2000, z: 0.1 };
+    const box = shimmerBox(cull);
+    expect(box.x).toBeLessThanOrEqual(cull.x);
+    expect(box.x + box.w).toBeCloseTo(cull.x + cull.w);
+    expect([box.y, box.h]).toEqual([300, 2000]);
+    expect(box.period * cull.z).toBeCloseTo(shimmerBox({ ...cull, z: 2 }).period * 2);
+  });
+
+  it("keeps the bands in place when the mounted part moves", () => {
+    const at = (x: number, y: number) => phase(shimmerBox({ x, y, w: 4000, h: 2000, z: 0.1 }));
+    for (const p of [at(0, 0), at(1234, 0), at(-900, 777)]) expect(p).toBeCloseTo(Math.round(p));
+  });
+});
+
+describe("vue de loin", () => {
+  it("usesThumb : vignette tant qu'elle n'est pas agrandie, jamais pour une petite image", () => {
+    const page = { w: 1440, h: 900 };
+    expect(usesThumb(page, 0.3, 1)).toBe(true);
+    // 0,31 × 1,3 : la vue peut zoomer jusque-là avant le prochain rendu.
+    expect(usesThumb(page, 0.31, 1)).toBe(false);
+    expect(usesThumb(page, 0.3, 2)).toBe(false);
+    expect(usesThumb({ w: 361, h: 200 }, 0.05, 1)).toBe(false);
+  });
+
+  it("isLabelHidden : seulement si le libellé reste caché jusqu'au prochain rendu", () => {
+    for (const kind of ["s", "r", "h", "v", "t"] as const) {
+      for (const z of [0.01, 0.05, 0.1, 0.2, 0.3, 0.4, 1])
+        if (isLabelHidden(kind, z))
+          for (const seen of [z, z * 1.29]) expect(zoomClasses(seen)[`z${kind}`]).toBe(true);
+      expect(isLabelHidden(kind, 0.01)).toBe(true);
+      expect(isLabelHidden(kind, 1)).toBe(false);
+    }
+    expect(isLabelHidden("g", 0.001)).toBe(false);
   });
 });

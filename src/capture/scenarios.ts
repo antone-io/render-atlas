@@ -3,6 +3,12 @@ import path from "node:path";
 import type { Page } from "playwright";
 
 import type { ResolvedConfig } from "../config/load-config.js";
+import {
+  endScenario,
+  replaceScenario,
+  scenarioId,
+  withNewSteps,
+} from "../report/live-scenarios.js";
 import { writeJson } from "../report/read-report.js";
 import type {
   ScenarioRecord,
@@ -26,8 +32,11 @@ export type ScenariosSettings = {
   progress?: (message: string) => void;
 };
 
-// Une entrée par langue, écran, page et scénario : un nouvel essai de la page la remplace.
-const results = new Map<string, ScenarioRecord>();
+/** Scénario joué. `before` : son essai précédent, montré tant que celui-ci n'est pas fini. */
+type Played = { entry: ScenarioRecord; before?: ScenarioRecord };
+
+// Par dossier de rapport, puis par page et scénario : un nouvel essai de la page remplace l'entrée.
+const results = new Map<string, Map<string, Played>>();
 // Messages lus une fois par fonction `messages` et par langue (plusieurs pages en parallèle).
 const messagesCache = new WeakMap<object, Map<string, Promise<Messages>>>();
 
@@ -64,6 +73,8 @@ export async function captureScenarios(
   if (!scenarios.length) return null;
   const started = Date.now();
   const messages = await loadMessages(config, job.locale);
+  let played = results.get(outDir);
+  if (!played) results.set(outDir, (played = new Map()));
   const dir = path.join("scenarios", ...personaDir(job), job.locale, job.viewport, job.routeKey);
   const blocked: string[] = [];
   const say = settings.progress ?? (() => undefined);
@@ -86,15 +97,16 @@ export async function captureScenarios(
         steps: [],
         blocked: [],
       };
-      results.set(
-        `${job.persona ?? ""}|${job.locale}|${job.viewport}|${job.routeKey}|${entry.name}`,
-        entry,
-      );
+      const id = scenarioId(entry);
+      const last = played.get(id);
+      const before = last && shownOf(last);
+      played.set(id, before?.steps.some((step) => step.file) ? { entry, before } : { entry });
       const problems = validateScenario(scenario, [messages]);
       if (problems.length) {
         entry.error = `invalid scenario: ${problems.join("; ")}`;
         continue;
       }
+      entry.running = true;
       const blockedBefore = blocked.length;
       const own = mockLayer(scenario.mocks);
       const shared = mockLayer(routeMocks?.layer.mocks);
@@ -168,6 +180,7 @@ export async function captureScenarios(
         if (answered.length) entry.mocks = answered;
         if (warnings.length) entry.warnings = warnings;
         for (const warning of warnings) say(`scenario "${entry.name}" ⚠ ${warning}`);
+        delete entry.running;
       }
     }
   } finally {
@@ -179,16 +192,24 @@ export async function captureScenarios(
   return note;
 }
 
+/** Un nouvel essai réécrit les mêmes fichiers : ses images, puis celles de l'essai précédent. */
+function shownOf({ entry, before }: Played): ScenarioRecord {
+  if (!before || (entry.status === "ok" && !entry.running)) return entry;
+  const shown = replaceScenario(before, entry) ?? entry;
+  if (entry.running || shown === entry) return shown;
+  return { ...shown, steps: withNewSteps(before, entry).steps };
+}
+
 /** Contenu actuel de `scenarios.json` (run en cours). */
-export function peekScenarios(): ScenariosReport {
-  return { version: 1, scenarios: [...results.values()] };
+export function peekScenarios(outDir: string): ScenariosReport {
+  return { version: 1, scenarios: [...(results.get(outDir)?.values() ?? [])].map(shownOf) };
 }
 
 /** Réunit les scénarios de toutes les pages dans `scenarios.json` et rend son contenu. */
 export function writeScenariosJson(outDir: string): ScenariosReport {
-  const data: ScenariosReport = { version: 1, scenarios: [...results.values()] };
+  const data = peekScenarios(outDir);
+  data.scenarios = data.scenarios.map(endScenario);
   writeJson(path.join(outDir, "scenarios.json"), data);
-  // Prochain run dans le même processus (API) : repart de zéro.
-  results.clear();
+  results.delete(outDir);
   return data;
 }

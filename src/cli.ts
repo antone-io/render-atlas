@@ -7,7 +7,7 @@ import { captureOptions, readFlags, variantKeys } from "./capture/options.js";
 import { refreshReport } from "./capture/refresh.js";
 import { runCapture } from "./capture/run.js";
 import { loadConfig } from "./config/load-config.js";
-import { recoverReport } from "./report/read-report.js";
+import { recoverReport, reportImages } from "./report/read-report.js";
 import { writeReportPages } from "./report/write-pages.js";
 import { createLauncher } from "./server/launcher.js";
 import { findLatestReport, isReport } from "./server/reports.js";
@@ -270,6 +270,7 @@ async function capture(flags: Record<string, string>) {
       log(`  ✗ ${r.locale} ${r.viewport} ${r.routeKey}: ${r.error ?? `HTTP ${r.status}`}`);
   }
   for (const s of summary.skipped) log(`  – ${s.route}: ${s.reason}`);
+  log(`[render-atlas] images: ${reportImages(outDir, summary.results)}`);
   log(`[render-atlas] report: ${outDir}`);
   for (const page of pages)
     log(`[render-atlas] ${path.basename(page, ".html").padEnd(9)} ${pathToFileURL(page).href}`);

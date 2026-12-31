@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import type { Locator, Page } from "playwright";
@@ -254,17 +254,20 @@ export async function runStep(ctx: StepContext, step: ScenarioStep): Promise<Ste
       const targets = step.target ? [step.target].flat() : [];
       const clip = targets.length ? await clipFor(page, targets, messages, step.height) : undefined;
       const file = path.join(ctx.dir, `${ctx.scenario.name}-${step.name}.png`);
-      mkdirSync(path.join(ctx.outDir, ctx.dir), { recursive: true });
-      await page.screenshot({
-        path: path.join(ctx.outDir, file),
+      const target = path.join(ctx.outDir, file);
+      mkdirSync(path.dirname(target), { recursive: true });
+      const png = await page.screenshot({
         clip,
         fullPage: !clip && step.fullPage === true,
         animations: "disabled",
         timeout: 15_000,
       });
+      // Scénario repris : la galerie montre peut-être ce fichier, jamais écrit à moitié.
+      writeFileSync(`${target}.tmp`, png);
+      renameSync(`${target}.tmp`, target);
       // Taille CSS : la galerie et le canevas affichent la capture sans la déformer.
       const scale = await page.evaluate(() => window.devicePixelRatio).catch(() => 1);
-      const size = readPngSize(path.join(ctx.outDir, file));
+      const size = readPngSize(target);
       const shot = { file, capturedAt: new Date().toISOString() };
       return size
         ? { ...shot, width: Math.round(size.width / scale), height: Math.round(size.height / scale) }

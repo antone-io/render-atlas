@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -6,7 +6,11 @@ import { chromium } from "playwright";
 import { afterEach, describe, expect, it } from "vitest";
 
 import type { ResolvedConfig } from "../../../../src/config/load-config.js";
-import { captureScenarios, writeScenariosJson } from "../../../../src/capture/scenarios.js";
+import {
+  captureScenarios,
+  peekScenarios,
+  writeScenariosJson,
+} from "../../../../src/capture/scenarios.js";
 import type { Job } from "../../../../src/capture/jobs.js";
 import { mockLayer } from "../../../../src/capture/mocks/install.js";
 import type { Scenario } from "../../../../src/capture/scenarios/types.js";
@@ -218,5 +222,75 @@ describe("captureScenarios (real browser)", () => {
     expect([...layer.called]).toEqual(["Invites"]);
     expect(bad!.error).toContain('invalid scenario: mock "Invites": a GraphQL response needs');
     expect(bad!.steps).toEqual([]);
+  }, 30_000);
+
+  it("gives each step as soon as it is captured, and keeps the last images on a retry", async (ctx) => {
+    const browser = await chromium.launch().catch(() => null);
+    if (!browser) return ctx.skip();
+    cleanup.push(() => browser.close());
+    const outDir = mkdtempSync(path.join(tmpdir(), "atlas-live-"));
+    cleanup.push(() => rmSync(outDir, { recursive: true, force: true }));
+    const page = await browser.newPage({ viewport: { width: 400, height: 300 } });
+    const url = `${BASE}/`;
+    await page.route(`${BASE}/**`, (route) =>
+      route.fulfill({ contentType: "text/html", body: "<h1>Home</h1>" }),
+    );
+    const config = {
+      baseUrl: BASE,
+      locales: ["en"],
+      localePrefix: "never",
+      scenarios: {
+        "/": [
+          {
+            name: "two",
+            title: "Two",
+            steps: [
+              { action: "capture", name: "a" },
+              { action: "capture", name: "b" },
+            ],
+          },
+        ],
+      },
+      allowWrites: [],
+    } as unknown as ResolvedConfig;
+    const job: Job = {
+      route: "/",
+      routeKey: "index",
+      locale: "en",
+      viewport: "desktop",
+      guest: false,
+      url,
+    };
+    /** Après chaque étape : images montrées, et scénario en cours ou non. */
+    const play = async () => {
+      const seen: Array<[number, boolean, string[]]> = [];
+      await captureScenarios(page, job, outDir, {
+        config,
+        reload: async () => {
+          await page.goto(url);
+        },
+        progress: () => {
+          const [s] = peekScenarios(outDir).scenarios;
+          const shots = s!.steps.filter((step) => step.file);
+          seen.push([shots.length, Boolean(s!.running), shots.map((step) => step.capturedAt!)]);
+        },
+      });
+      return seen;
+    };
+    const first = await play();
+    expect(first.map(([n, running]) => [n, running])).toEqual([
+      [1, true],
+      [2, true],
+    ]);
+    const second = await play();
+    expect(second.map(([n]) => n)).toEqual([2, 2]);
+    // Première étape reprise, la seconde montre encore son image d'avant.
+    expect(second[0]![2][0]).not.toBe(first[1]![2][0]);
+    expect(second[0]![2][1]).toBe(first[1]![2][1]);
+    const [done] = writeScenariosJson(outDir).scenarios;
+    expect(done).toMatchObject({ status: "ok" });
+    expect(done).not.toHaveProperty("running");
+    const dir = path.join(outDir, "scenarios/en/desktop/index");
+    expect(readdirSync(dir).sort()).toEqual(["two-a.png", "two-b.png"]);
   }, 30_000);
 });

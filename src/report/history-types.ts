@@ -16,6 +16,11 @@ export type ReportInfo = {
   startedAt: string;
   /** Nombre de pages capturées avec une image. */
   captures: number;
+  /**
+   * Nombre d'images du rapport, comme dans le canevas : pages, scénarios et états, chaque fichier
+   * une fois. Absent : serveur d'avant ce champ.
+   */
+  images?: number;
   viewports: string[];
   locales: string[];
   states: boolean;

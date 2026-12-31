@@ -1,8 +1,20 @@
-import { memo } from "react";
+import { memo, type FC } from "react";
 import { useStale } from "@/components/stale/stale-context";
+import { Shimmer } from "@/components/ui/shimmer";
 import { StateIcon } from "@/components/state-icon/state-icon";
-import type { CanvasItem, CanvasLayout, CanvasSection } from "../libs/layout";
-import { badgeSize, checkPlace, isShown, LABEL_HEIGHT, overlaps, type Cull } from "../libs/view";
+import { isWaiting } from "@/libs/stale";
+import type { CanvasItem, CanvasLayout, CanvasSection, Rect } from "../libs/layout";
+import {
+  badgeSize,
+  checkPlace,
+  isLabelHidden,
+  isShown,
+  LABEL_HEIGHT,
+  overlaps,
+  shimmerBox,
+  usesThumb,
+  type Cull,
+} from "../libs/view";
 import styles from "../canvas.module.css";
 import { CanvasItemBox } from "./canvas-item-box";
 
@@ -40,6 +52,31 @@ const SectionFrame = memo<{ section: CanvasSection }>(function SectionFrame({ se
   );
 });
 
+/**
+ * Reflet des images en attente : un seul calque animé, découpé à leur forme. Un calque par image
+ * ralentirait le canevas dès quelques centaines d'images.
+ */
+const WaitingShimmer: FC<{ items: Rect[]; cull: Cull }> = ({ items, cull }) => {
+  const box = shimmerBox(cull);
+  const shape = items
+    .map((it) => `M${it.x - box.x} ${it.y - box.y}h${it.w}v${it.h}h${-it.w}z`)
+    .join("");
+  return (
+    <Shimmer
+      // Même niveau que la capture choisie (`.selected`), et après elle : elle a aussi le reflet.
+      className="z-2"
+      style={{
+        left: box.x,
+        top: box.y,
+        width: box.w,
+        height: box.h,
+        clipPath: `path("${shape}")`,
+        "--shimmer-period": `${box.period}px`,
+      }}
+    />
+  );
+};
+
 /** Sections, captures et libellés proches de la vue, en coordonnées du monde (px CSS de capture). */
 export const CanvasWorld = memo<Props>(function CanvasWorld({
   layout,
@@ -49,7 +86,9 @@ export const CanvasWorld = memo<Props>(function CanvasWorld({
   onToggle,
   onMeasure,
 }) {
-  const { ids: stale, refreshing } = useStale();
+  const { report, ids: stale, refreshing } = useStale();
+  const waits = (it: CanvasItem) => isWaiting(it, refreshing, report?.launcher?.refresh);
+  const waiting = layout.items.filter((it) => waits(it) && overlaps(it, cull));
   // Taille inconnue (ancien rapport) : montée partout, l'image doit se charger pour être mesurée.
   // Seule capture choisie : montée partout. Un groupe peut en avoir des milliers : silhouettes.
   const mounted = (it: CanvasItem) =>
@@ -64,7 +103,10 @@ export const CanvasWorld = memo<Props>(function CanvasWorld({
       : "";
   const up = LABEL_HEIGHT / Math.min(cull.z, 1);
   const labels = layout.labels.filter(
-    (l) => l.w * cull.z >= MIN_LABEL && overlaps({ x: l.x, y: l.y - up, w: l.w, h: up }, cull),
+    (l) =>
+      l.w * cull.z >= MIN_LABEL &&
+      !isLabelHidden(l.kind, cull.z) &&
+      overlaps({ x: l.x, y: l.y - up, w: l.w, h: up }, cull),
   );
   return (
     <>
@@ -84,12 +126,15 @@ export const CanvasWorld = memo<Props>(function CanvasWorld({
           item={item}
           selected={chosen.has(item.id)}
           hit={hits.has(item.id)}
-          badge={hasPage(item, stale) || hasPage(item, refreshing) ? badgeSize(item, cull.z) : null}
+          waiting={waits(item)}
+          badge={hasPage(item, stale) && !waits(item) ? badgeSize(item, cull.z) : null}
           check={checkPlace(item, cull.z)}
+          small={usesThumb(item, cull.z, window.devicePixelRatio)}
           onToggle={onToggle}
           onMeasure={onMeasure}
         />
       ))}
+      {waiting.length > 0 && <WaitingShimmer items={waiting} cull={cull} />}
       {labels.map((l) => (
         <div
           key={`${l.kind}|${l.x}|${l.y}`}

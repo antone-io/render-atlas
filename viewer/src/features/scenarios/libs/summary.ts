@@ -11,11 +11,12 @@ export type ScenarioSummary = {
 type SummaryRow = { status: string; shots: unknown[]; blocked: string[] };
 
 export function scenarioSummary(rows: SummaryRow[]): ScenarioSummary {
-  const failed = rows.filter((r) => r.status !== "ok").length;
+  const ok = rows.filter((r) => r.status === "ok").length;
+  const running = rows.filter((r) => r.status === "running").length;
   return {
     scenarios: rows.length,
-    ok: rows.length - failed,
-    failed,
+    ok,
+    failed: rows.length - ok - running,
     captures: rows.reduce((n, r) => n + r.shots.length, 0),
     blocked: new Set(rows.flatMap((r) => r.blocked)).size,
   };

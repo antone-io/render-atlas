@@ -24,6 +24,15 @@ export function isFresh(refresh: RefreshStatus | null | undefined, file: string 
   );
 }
 
+/** Image (ou emplacement vide) qui attend sa nouvelle capture : elle porte le reflet. */
+export function isWaiting(
+  image: { pageId?: string; file: string | null },
+  waiting: ReadonlySet<string>,
+  refresh: RefreshStatus | null | undefined,
+): boolean {
+  return Boolean(image.pageId && waiting.has(image.pageId)) && !isFresh(refresh, image.file);
+}
+
 /** Fichiers nommés dans une bulle : au-delà, « and N more ». */
 const NAMED = 3;
 

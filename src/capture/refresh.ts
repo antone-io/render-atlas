@@ -2,8 +2,9 @@ import { existsSync, readFileSync, rmdirSync, rmSync, utimesSync } from "node:fs
 import path from "node:path";
 
 import type { ResolvedConfig } from "../config/load-config.js";
+import { endScenario, replaceScenario, scenarioId } from "../report/live-scenarios.js";
 import { recoverReport, writeJson } from "../report/read-report.js";
-import type { ScenariosReport } from "../report/scenarios-types.js";
+import type { ScenarioRecord, ScenariosReport } from "../report/scenarios-types.js";
 import { shownIn } from "../report/shown.js";
 import { pageId, type PageSources, type SourcesJson } from "../report/sources-types.js";
 import {
@@ -166,7 +167,16 @@ const movedItem = (item: StatesItem, moved: (file: string) => string): StatesIte
   ),
 });
 
-/** La galerie relit le rapport quand `summary.json` change : dit que ses états ont changé. */
+/** Scénario dont les images sont dans le dossier du rafraîchissement. */
+const movedScenario = (s: ScenarioRecord, moved: (file: string) => string): ScenarioRecord => ({
+  ...s,
+  steps: s.steps.map((step) => (step.file ? { ...step, file: moved(step.file) } : step)),
+});
+
+const scenariosById = (report: ScenariosReport | null | undefined) =>
+  new Map((report?.scenarios ?? []).map((s) => [scenarioId(s), s]));
+
+/** La galerie relit le rapport quand `summary.json` change : dit que ses images ont changé. */
 function touchReport(target: string): void {
   const now = new Date();
   utimesSync(path.join(target, "summary.json"), now, now);
@@ -204,6 +214,71 @@ export function mergeStates(
   return true;
 }
 
+/**
+ * Une ligne par scénario à montrer des pages en cours (`waiting`) : elle change avec une image prise
+ * ou sa fin. Rien que des lignes connues : rien à écrire, et le rapport n'est pas relu pour le savoir.
+ */
+export function scenarioLines(
+  { scenarios }: ScenariosReport,
+  waiting: ReadonlySet<string>,
+): string[] {
+  return scenarios.flatMap((s) => {
+    const shots = s.steps.flatMap((step) => (step.file ? [`${step.file} ${step.capturedAt}`] : []));
+    if (!waiting.has(pageId(s)) || (s.running && !shots.length)) return [];
+    return [[scenarioId(s), s.running ?? s.status, ...shots].join("|")];
+  });
+}
+
+/**
+ * Met dans le rapport les étapes déjà prises des pages en cours (`waiting`) : chacune prend la place
+ * de son ancienne image dès sa capture. `before` : scénarios d'avant le rafraîchissement.
+ */
+export function mergeScenarios(
+  target: string,
+  from: string,
+  live: ScenariosReport,
+  waiting: ReadonlySet<string>,
+  before: ScenariosReport | null,
+): void {
+  const moved = (file: string) => path.join(path.relative(target, from), file);
+  const file = path.join(target, "scenarios.json");
+  const known = scenariosById(before);
+  const shown = scenariosById(readJson<ScenariosReport>(file));
+  for (const s of live.scenarios) {
+    if (!waiting.has(pageId(s))) continue;
+    const id = scenarioId(s);
+    const next = replaceScenario(known.get(id), movedScenario(s, moved));
+    // Même place dans le fichier : rien ne saute dans la galerie.
+    if (next) shown.set(id, next);
+  }
+  writeJson(file, { version: 1, scenarios: [...shown.values()] } satisfies ScenariosReport);
+  touchReport(target);
+}
+
+/**
+ * Fin ou arrêt : un scénario coupé en plein milieu, ou d'une page refusée (`refused`), reprend toutes
+ * ses images d'avant. Un scénario fini garde les nouvelles. Rend false si le rapport est comme avant.
+ */
+export function settleScenarios(
+  target: string,
+  before: ScenariosReport | null,
+  refused: ReadonlySet<string>,
+): boolean {
+  const file = path.join(target, "scenarios.json");
+  const now = readJson<ScenariosReport>(file);
+  if (!now) return false;
+  const known = scenariosById(before);
+  const scenarios = now.scenarios.flatMap((s) =>
+    s.running || refused.has(pageId(s)) ? (known.get(scenarioId(s)) ?? []) : [s],
+  );
+  if (JSON.stringify(scenarios) !== JSON.stringify(now.scenarios)) {
+    if (before || scenarios.length) writeJson(file, { ...now, scenarios });
+    else rmSync(file);
+    touchReport(target);
+  }
+  return JSON.stringify(scenarios) !== JSON.stringify(before?.scenarios ?? []);
+}
+
 /** Page finalement refusée : ses états d'avant reviennent, comme son image. */
 export function restoreStates(
   target: string,
@@ -229,7 +304,7 @@ export function restoreStates(
  * `done` : pages déjà mises, laissées telles quelles. `live` : données d'une capture en cours, dont
  * les fichiers ne sont pas encore écrits. `variants` : états ajoutés à ceux de la page, qui garde
  * aussi ses scénarios. `before` : états d'avant le rafraîchissement, si `mergeStates` a déjà ajouté
- * les nouveaux.
+ * les nouveaux. `scenariosBefore` : pareil pour ses scénarios (`mergeScenarios`).
  */
 export function mergeRefresh(
   target: string,
@@ -238,6 +313,7 @@ export function mergeRefresh(
   live?: Record<string, unknown>,
   variants = false,
   before?: StatesJson | null,
+  scenariosBefore?: ScenariosReport | null,
 ): RefreshResult {
   const nextJson = <T>(name: string) =>
     live ? ((live[name] ?? null) as T | null) : readJson<T>(path.join(from, name));
@@ -305,14 +381,24 @@ export function mergeRefresh(
   const newScenarios = nextJson<ScenariosReport>("scenarios.json");
   if (newScenarios) {
     const old = readJson<ScenariosReport>(path.join(target, "scenarios.json"));
+    const known = scenariosById(scenariosBefore === undefined ? old : scenariosBefore);
+    const played = newScenarios.scenarios
+      .filter((s) => redone.has(pageId(s)))
+      .map((s) => movedScenario(endScenario(s), moved))
+      .map((s) => replaceScenario(known.get(scenarioId(s)), s) ?? s);
+    // Page sans bilan de scénarios (pas prête, ou panne) : ceux qui n'ont pas joué restent.
+    const cut = new Set(
+      [...redone].filter((id) => {
+        const note = fresh.get(id)?.scenarios;
+        return note === undefined || (note && "error" in note);
+      }),
+    );
+    const ids = new Set(played.map(scenarioId));
+    const missed = [...known].flatMap(([id, s]) => (cut.has(pageId(s)) && !ids.has(id) ? [s] : []));
     const scenarios = [
       ...(old?.scenarios ?? []).filter((s) => !redone.has(pageId(s))),
-      ...newScenarios.scenarios
-        .filter((s) => redone.has(pageId(s)))
-        .map((s) => ({
-          ...s,
-          steps: s.steps.map((st) => (st.file ? { ...st, file: moved(st.file) } : st)),
-        })),
+      ...played,
+      ...missed,
     ];
     writeJson(path.join(target, "scenarios.json"), { version: 1, scenarios });
   }
@@ -395,8 +481,8 @@ export async function checkSite(baseUrl: string): Promise<void> {
 /**
  * Refait des pages dans un rapport existant, avec ses réglages (densité, états, scénarios).
  * Sans `pages` : toutes celles dont le code a changé. Chaque page entre dans le rapport dès qu'elle
- * est finie, et chacun de ses états dès sa capture. Un arrêt garde les pages déjà refaites, et les
- * états déjà pris de la page en cours.
+ * est finie, et chacun de ses états et étapes de scénario dès sa capture. Un arrêt garde les pages
+ * déjà refaites, et les états et scénarios finis de la page en cours.
  * `variants` : seulement ces états, même sans `--states` au départ. L'image de la page est refaite
  * aussi : ses états et elle montrent le même code.
  */
@@ -425,6 +511,12 @@ export async function refreshReport(input: {
   }
   await checkSite(config.baseUrl);
   const before = readJson<StatesJson>(path.join(target, "states.json"));
+  const oldScenarios = readJson<ScenariosReport>(path.join(target, "scenarios.json"));
+  // Rafraîchissement d'avant tué : plus rien n'y est en cours.
+  const scenariosBefore = oldScenarios && {
+    ...oldScenarios,
+    scenarios: oldScenarios.scenarios.map(endScenario),
+  };
   const limits = captureOptions({ ...input.flags, states: "true" }, config);
   const { states, scenarios, scale, statesMax, statesTime } = summary.options;
   const unique = (key: "locale" | "viewport") => [...new Set(jobs.map((job) => job[key]))];
@@ -449,13 +541,23 @@ export async function refreshReport(input: {
   const redone = new Set(jobs.map((job) => pageId(job)));
   const merged = new Set<string>();
   let streamed = false;
+  /** Scénarios déjà mis dans le rapport avant la fin de leur page (`scenarioLines`). */
+  const played = new Set<string>();
   // Rapport d'avant, gardé juste avant le premier changement : un site ou une session en échec ne
   // laisse pas d'action à annuler.
   let step: UndoStep | null = null;
   const keepBefore = () => (step ??= beginStep(target, stepLabel(jobs.length, variants)));
   const merge = (from: string, live?: Record<string, unknown>) => {
     keepBefore();
-    const result = mergeRefresh(target, from, merged, live, Boolean(variants), before);
+    const result = mergeRefresh(
+      target,
+      from,
+      merged,
+      live,
+      Boolean(variants),
+      before,
+      scenariosBefore,
+    );
     for (const id of result.refreshed) {
       merged.add(id);
       // Lu par le lanceur (`UPDATED_LINE`) : la galerie retire l'attente de cette image.
@@ -478,7 +580,18 @@ export async function refreshReport(input: {
       keepBefore();
       if (mergeStates(target, from, live, waiting, Boolean(variants))) streamed = true;
     },
+    onScenarios: (from, live) => {
+      const waiting = new Set([...redone].filter((id) => !merged.has(id)));
+      const lines = scenarioLines(live, waiting);
+      if (lines.every((line) => played.has(line))) return;
+      keepBefore();
+      mergeScenarios(target, from, live, waiting, scenariosBefore);
+      for (const line of lines) played.add(line);
+    },
   };
+  /** Rend false si aucun scénario n'a changé. */
+  const settle = (refused: string[]) =>
+    played.size > 0 && settleScenarios(target, scenariosBefore, new Set(refused));
   const work = async (): Promise<RefreshResult> => {
     const { outDir } = await runCapture(
       { ...config, outDir: path.join(target, REFRESH_DIR) },
@@ -493,10 +606,15 @@ export async function refreshReport(input: {
       undefined,
       undefined,
       selection,
-    );
+    ).catch((error: unknown) => {
+      settle([]);
+      throw error;
+    });
     const last = merge(outDir);
-    if (streamed) restoreStates(target, before, new Set(last.kept.map(({ id }) => id)));
-    if (step && !merged.size && (!streamed || last.kept.length === redone.size))
+    const refused = last.kept.map(({ id }) => id);
+    if (streamed) restoreStates(target, before, new Set(refused));
+    const changed = settle(refused);
+    if (step && !merged.size && !changed && (!streamed || refused.length === redone.size))
       cancelStep(target, step);
     try {
       // Arrêt avant la première page : dossier vide, retiré.

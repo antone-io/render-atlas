@@ -32,11 +32,6 @@ export function localeOrder(locales: string[] = [], personas: string[] = []): st
   return personas.length ? personas.flatMap((p) => locales.map((l) => `${l} · ${p}`)) : locales;
 }
 
-/** Compteur de la barre : « 318 images ». */
-export function countText(images: number): string {
-  return `${images} ${images === 1 ? "image" : "images"}`;
-}
-
 /** Position dans les résultats : « 2/5 », « no match », ou rien sans recherche. */
 export function hitsText(search: CanvasSearch): string {
   if (!search.q) return "";
